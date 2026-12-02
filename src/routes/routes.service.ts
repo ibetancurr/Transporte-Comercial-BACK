@@ -1,13 +1,24 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Repository } from 'typeorm';
 import { RouteEntity } from './entities/route.entity';
-import { CreateRouteDto } from './route.dto';
+import { PodEntity } from './entities/pod.entity';
+import { InspectionEntity } from './entities/inspection.entity';
+import { RouteAuditEntity } from './entities/route-audit.entity';
+import { IncidentEntity } from '../road-incidents/incident.entity';
+import { CreateRouteDto, CreatePodDto, CreateInspectionDto, SuspendRouteDto } from './route.dto';
 import { RouteStatus } from '../shared/types';
+import { calculateDelay } from '../delay-engine/calculate-delay';
 
 @Injectable()
 export class RoutesService {
-  constructor(@InjectRepository(RouteEntity) private readonly routes: Repository<RouteEntity>) {}
+  constructor(
+    @InjectRepository(RouteEntity) private readonly routes: Repository<RouteEntity>,
+    @InjectRepository(PodEntity) private readonly pods: Repository<PodEntity>,
+    @InjectRepository(InspectionEntity) private readonly inspections: Repository<InspectionEntity>,
+    @InjectRepository(RouteAuditEntity) private readonly audits: Repository<RouteAuditEntity>,
+    @InjectRepository(IncidentEntity) private readonly incidents: Repository<IncidentEntity>,
+  ) {}
 
   list(usuarioId: string, rol?: string) {
     if (rol === 'operador') {
@@ -32,6 +43,13 @@ export class RoutesService {
     return route;
   }
 
+  private async findAuthorized(id: string, user: { id: string; rol?: string }) {
+    const where = user.rol === 'operador' ? { id } : { id, usuarioId: user.id };
+    const route = await this.routes.findOne({ where, relations: ['usuario'] });
+    if (!route) throw new NotFoundException('Ruta no encontrada o no autorizada');
+    return route;
+  }
+
   async create(dto: CreateRouteDto, usuarioId: string) {
     const targetUserId = dto.conductorId || usuarioId;
     const entity = this.routes.create({
@@ -43,12 +61,15 @@ export class RoutesService {
     return this.routes.findOne({ where: { id: saved.id }, relations: ['usuario'] });
   }
 
-  async updateStatus(id: string, estado: RouteStatus, user: { id: string; rol?: string }) {
-    const where = user.rol === 'operador' ? { id } : { id, usuarioId: user.id };
-    const route = await this.routes.findOne({ where, relations: ['usuario'] });
-    if (!route) throw new NotFoundException('Ruta no encontrada o no autorizada');
+  async updateStatus(
+    id: string,
+    estado: RouteStatus,
+    user: { id: string; rol?: string },
+    meta?: { motivo?: string; latitud?: number; longitud?: number },
+  ) {
+    const route = await this.findAuthorized(id, user);
 
-    // Regla de negocio: un conductor solo puede tener 1 viaje en curso a la vez
+    // Regla de negocio: un conductor solo puede tener 1 viaje activo a la vez
     if (estado === RouteStatus.IN_TRANSIT) {
       const activeTrip = await this.routes.findOne({
         where: [
@@ -63,9 +84,220 @@ export class RoutesService {
       }
     }
 
+    const estadoAnterior = route.estado;
     route.estado = estado;
-    return this.routes.save(route);
+    if (estado === RouteStatus.SUSPENDED && meta?.motivo) {
+      route.motivoSuspension = meta.motivo.trim();
+    } else if (estado === RouteStatus.IN_TRANSIT || estado === RouteStatus.COMPLETED) {
+      route.motivoSuspension = undefined;
+    }
+
+    const saved = await this.routes.save(route);
+
+    await this.recordAudit({
+      routeId: route.id,
+      usuarioId: user.id,
+      estadoAnterior,
+      estadoNuevo: estado,
+      motivo: meta?.motivo,
+      latitud: meta?.latitud,
+      longitud: meta?.longitud,
+    });
+
+    return saved;
   }
 
-  save(route: RouteEntity) { return this.routes.save(route); }
+  async suspendRoute(
+    id: string,
+    dto: SuspendRouteDto,
+    user: { id: string; rol?: string },
+  ) {
+    const motivoLimpio = dto.motivo?.trim();
+    if (!motivoLimpio) {
+      throw new BadRequestException('Debe suministrar un motivo válido para suspender la ruta');
+    }
+
+    const route = await this.findAuthorized(id, user);
+    const estadoAnterior = route.estado;
+    const motivoCompleto = dto.observaciones?.trim()
+      ? `${motivoLimpio}: ${dto.observaciones.trim()}`
+      : motivoLimpio;
+
+    route.estado = RouteStatus.SUSPENDED;
+    route.motivoSuspension = motivoCompleto;
+    const saved = await this.routes.save(route);
+
+    await this.recordAudit({
+      routeId: route.id,
+      usuarioId: user.id,
+      estadoAnterior,
+      estadoNuevo: RouteStatus.SUSPENDED,
+      motivo: motivoCompleto,
+      latitud: dto.latitud,
+      longitud: dto.longitud,
+    });
+
+    return saved;
+  }
+
+  async createPreInspection(
+    id: string,
+    dto: CreateInspectionDto,
+    user: { id: string; rol?: string },
+  ) {
+    const route = await this.findAuthorized(id, user);
+
+    const checks: Array<[boolean, string]> = [
+      [dto.frenos, 'frenos'],
+      [dto.nivelAceite, 'nivel de aceite'],
+      [dto.presionLlantas, 'presión de llantas'],
+      [dto.luces, 'luces'],
+      [dto.kitCarreteras, 'kit de carreteras'],
+      [dto.soatVigente, 'SOAT vigente'],
+      [dto.revisionTecnicoMecanicaVigente, 'revisión técnico-mecánica vigente'],
+    ];
+    const fallos = checks.filter(([ok]) => !ok).map(([, label]) => label);
+    const aprobada = fallos.length === 0;
+
+    const inspection = this.inspections.create({
+      routeId: route.id,
+      conductorId: user.id,
+      frenos: dto.frenos,
+      nivelAceite: dto.nivelAceite,
+      presionLlantas: dto.presionLlantas,
+      luces: dto.luces,
+      kitCarreteras: dto.kitCarreteras,
+      soatVigente: dto.soatVigente,
+      soatVencimiento: dto.soatVencimiento,
+      revisionTecnicoMecanicaVigente: dto.revisionTecnicoMecanicaVigente,
+      revisionTecnicoMecanicaVencimiento: dto.revisionTecnicoMecanicaVencimiento,
+      firmaConformidadConductor: dto.firmaConformidadConductor,
+      fechaInspeccion: dto.fechaInspeccion ? new Date(dto.fechaInspeccion) : new Date(),
+      observaciones: dto.observaciones,
+      aprobada,
+    });
+
+    const saved = await this.inspections.save(inspection);
+
+    if (!aprobada) {
+      throw new BadRequestException(
+        `Inspección pre-operacional rechazada. Ítems críticos con novedad: ${fallos.join(', ')}.`,
+      );
+    }
+
+    return saved;
+  }
+
+  async getPreInspections(id: string, user: { id: string; rol?: string }) {
+    const route = await this.findAuthorized(id, user);
+    return this.inspections.find({
+      where: { routeId: route.id },
+      order: { creadoEn: 'DESC' },
+    });
+  }
+
+  async createPod(
+    id: string,
+    dto: CreatePodDto,
+    user: { id: string; rol?: string },
+  ) {
+    const route = await this.findAuthorized(id, user);
+
+    const pod = this.pods.create({
+      routeId: route.id,
+      registradoPorId: user.id,
+      firmaBase64: dto.firmaBase64,
+      nombreReceptor: dto.nombreReceptor.trim(),
+      cedulaReceptor: dto.cedulaReceptor.trim(),
+      observaciones: dto.observaciones,
+      fotosEvidencia: dto.fotosEvidencia ?? [],
+      fechaHoraEntrega: dto.fechaHoraEntrega ? new Date(dto.fechaHoraEntrega) : new Date(),
+      latitudEntrega: dto.latitudEntrega,
+      longitudEntrega: dto.longitudEntrega,
+    });
+
+    const savedPod = await this.pods.save(pod);
+
+    const estadoAnterior = route.estado;
+    if (route.estado !== RouteStatus.COMPLETED) {
+      route.estado = RouteStatus.COMPLETED;
+      route.motivoSuspension = undefined;
+      await this.routes.save(route);
+
+      await this.recordAudit({
+        routeId: route.id,
+        usuarioId: user.id,
+        estadoAnterior,
+        estadoNuevo: RouteStatus.COMPLETED,
+        motivo: `POD registrado por ${dto.nombreReceptor} (CC ${dto.cedulaReceptor})`,
+        latitud: dto.latitudEntrega,
+        longitud: dto.longitudEntrega,
+      });
+    }
+
+    return savedPod;
+  }
+
+  async getPods(id: string, user: { id: string; rol?: string }) {
+    const route = await this.findAuthorized(id, user);
+    return this.pods.find({
+      where: { routeId: route.id },
+      order: { creadoEn: 'DESC' },
+    });
+  }
+
+  async getAuditLogs(id: string, user: { id: string; rol?: string }) {
+    const route = await this.findAuthorized(id, user);
+    return this.audits.find({
+      where: { routeId: route.id },
+      order: { registradoEn: 'DESC' },
+    });
+  }
+
+  async findByManifest(code: string) {
+    const cleaned = code.trim();
+    const route = await this.routes.findOne({
+      where: { codigoManifiesto: ILike(cleaned) },
+      relations: ['usuario'],
+    });
+    if (!route) {
+      throw new NotFoundException(`Manifiesto ${cleaned} no encontrado`);
+    }
+
+    const activeIncidents = await this.incidents.find({ where: { estado: 'activo' } });
+    const delayEval = calculateDelay(route, activeIncidents);
+
+    return {
+      codigoManifiesto: route.codigoManifiesto,
+      origen: route.origenNombre,
+      destino: route.destinoNombre,
+      estado: route.estado,
+      motivoSuspension: route.motivoSuspension || null,
+      etaPactado: route.etaPactado,
+      etaRecalculado: delayEval.recalculatedEta,
+      minutosRetraso: delayEval.deltaMinutes,
+      incidentesEnRuta: delayEval.affectingIncidentsCount,
+      distanciaKm: route.distanciaTotalKm,
+      tiempoBaseMin: route.tiempoEstimadoBaseMin,
+      conductor: route.usuario?.nombre || 'Asignado',
+      ultimaActualizacion: new Date().toISOString(),
+    };
+  }
+
+  private async recordAudit(data: {
+    routeId: string;
+    usuarioId: string;
+    estadoAnterior: RouteStatus;
+    estadoNuevo: RouteStatus;
+    motivo?: string;
+    latitud?: number;
+    longitud?: number;
+  }) {
+    const entry = this.audits.create(data);
+    await this.audits.save(entry);
+  }
+
+  save(route: RouteEntity) {
+    return this.routes.save(route);
+  }
 }

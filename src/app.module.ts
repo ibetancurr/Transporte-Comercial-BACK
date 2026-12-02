@@ -6,6 +6,8 @@ import { RoutesModule } from './routes/routes.module';
 import { RoadIncidentsModule } from './road-incidents/road-incidents.module';
 import { TelemetryModule } from './telemetry/telemetry.module';
 import { DelayEngineModule } from './delay-engine/delay-engine.module';
+import { TollsModule } from './tolls/tolls.module';
+import { AppController } from './app.controller';
 
 @Module({
   imports: [
@@ -16,6 +18,8 @@ import { DelayEngineModule } from './delay-engine/delay-engine.module';
     RoadIncidentsModule,
     TelemetryModule,
     DelayEngineModule,
+    TollsModule,
   ],
+  controllers: [AppController],
 })
 export class AppModule {}
