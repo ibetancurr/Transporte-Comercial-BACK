@@ -209,3 +209,82 @@ export class CreateInspectionDto {
   @IsString()
   observaciones?: string;
 }
+
+export class CancelRouteDto {
+  @ApiProperty({
+    description: 'Motivo de cancelación del viaje por el operador',
+    example: 'Solicitud del cliente o cambio logístico',
+  })
+  @IsString()
+  @IsNotEmpty({ message: 'Debe indicar el motivo de la cancelación del viaje' })
+  motivo: string;
+}
+
+export class ReassignRouteDto {
+  @ApiProperty({ required: false, description: 'Nuevo conductor asignado a la ruta' })
+  @IsOptional()
+  @IsUUID()
+  conductorId?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  codigoManifiesto?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  origenNombre?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLatitude()
+  origenLat?: number;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLongitude()
+  origenLon?: number;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  destinoNombre?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLatitude()
+  destinoLat?: number;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLongitude()
+  destinoLon?: number;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsISO8601()
+  etaPactado?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  distanciaTotalKm?: number;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  tiempoEstimadoBaseMin?: number;
+
+  @ApiProperty({ required: false, enum: RouteStatus })
+  @IsOptional()
+  @IsEnum(RouteStatus)
+  estado?: RouteStatus;
+
+  @ApiProperty({ required: false, description: 'Motivo del cambio o reasignación del viaje' })
+  @IsOptional()
+  @IsString()
+  motivo?: string;
+}

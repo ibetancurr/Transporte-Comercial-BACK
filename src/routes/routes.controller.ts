@@ -8,6 +8,8 @@ import {
   CreateRouteDto,
   UpdateRouteStatusDto,
   SuspendRouteDto,
+  CancelRouteDto,
+  ReassignRouteDto,
   CreatePodDto,
   CreateInspectionDto,
 } from './route.dto';
@@ -95,6 +97,34 @@ export class RoutesController {
   ) {
     const user = req.user as UserEntity;
     return this.routes.suspendRoute(id, dto, user);
+  }
+
+  @Patch(':id/cancel')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Cancelar un viaje asignado (solo operador)' })
+  @ApiResponse({ status: 200, description: 'Ruta cancelada y registrada en auditoría' })
+  cancel(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CancelRouteDto,
+    @Req() req: Request,
+  ) {
+    const user = req.user as UserEntity;
+    return this.routes.cancelRoute(id, dto, user);
+  }
+
+  @Patch(':id/reassign')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Cambiar conductor, recorrido o estado de un viaje (solo operador)' })
+  @ApiResponse({ status: 200, description: 'Ruta reasignada o modificada y auditada' })
+  reassign(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReassignRouteDto,
+    @Req() req: Request,
+  ) {
+    const user = req.user as UserEntity;
+    return this.routes.reassignRoute(id, dto, user);
   }
 
   @Post(':id/pre-inspection')

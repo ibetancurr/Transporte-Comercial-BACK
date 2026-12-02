@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { RoutesService } from './routes.service';
 import { RouteStatus, IncidentSeverity, IncidentType } from '../shared/types';
 import { calculateDelay } from '../delay-engine/calculate-delay';
@@ -310,5 +310,70 @@ describe('RoutesService y Motor de Retrasos', () => {
     expect(result.affectingIncidentsCount).toBe(2);
     expect(result.isDelayed).toBe(true);
     expect(result.recalculatedEta).toBe('2026-12-02T12:55:00.000Z');
+  });
+
+  it('permite al operador cancelar una ruta activa con motivo y registra auditoría', async () => {
+    const operator = { id: 'op-1', rol: 'operador' };
+    routesRepo.findOne.mockResolvedValueOnce({
+      id: 'route-1',
+      usuarioId: 'driver-1',
+      estado: RouteStatus.IN_TRANSIT,
+    });
+
+    const cancelled = await service.cancelRoute(
+      'route-1',
+      { motivo: 'Cliente reprogramó despacho' },
+      operator,
+    );
+
+    expect(cancelled.estado).toBe(RouteStatus.CANCELLED);
+    expect(auditsRepo.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechaza cancelación si el usuario no es operador', async () => {
+    const driver = { id: 'driver-1', rol: 'conductor' };
+    await expect(
+      service.cancelRoute('route-1', { motivo: 'Prueba' }, driver),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('permite al operador reasignar conductor y cambiar destino del viaje actual', async () => {
+    const operator = { id: 'op-1', rol: 'operador' };
+    const currentRoute = {
+      id: 'route-1',
+      usuarioId: 'driver-1',
+      origenNombre: 'Bogotá',
+      origenLat: 4.711,
+      origenLon: -74.0721,
+      destinoNombre: 'Girardot',
+      destinoLat: 4.3014,
+      destinoLon: -74.8061,
+      estado: RouteStatus.PENDING,
+    };
+
+    routesRepo.findOne
+      .mockResolvedValueOnce(currentRoute)
+      .mockResolvedValueOnce({
+        ...currentRoute,
+        usuarioId: 'driver-2',
+        destinoNombre: 'Ibagué',
+      });
+    routesRepo.find.mockResolvedValueOnce([]);
+
+    const updated = await service.reassignRoute(
+      'route-1',
+      {
+        conductorId: 'driver-2',
+        destinoNombre: 'Ibagué',
+        destinoLat: 4.4389,
+        destinoLon: -75.2322,
+        motivo: 'Cambio logístico de operador',
+      },
+      operator,
+    );
+
+    expect(updated?.usuarioId).toBe('driver-2');
+    expect(updated?.destinoNombre).toBe('Ibagué');
+    expect(auditsRepo.save).toHaveBeenCalledTimes(1);
   });
 });
