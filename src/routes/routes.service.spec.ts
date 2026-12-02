@@ -68,6 +68,39 @@ describe('RoutesService y Motor de Retrasos', () => {
     expect(routesRepo.save).not.toHaveBeenCalled();
   });
 
+  it('impide asignar dos rutas abiertas con el mismo destino al mismo conductor', async () => {
+    routesRepo.find.mockResolvedValueOnce([
+      {
+        id: 'route-open-1',
+        usuarioId: 'driver-1',
+        destinoNombre: 'Girardot (Centro Logístico)',
+        destinoLat: 4.3014,
+        destinoLon: -74.8061,
+        estado: RouteStatus.PENDING,
+      },
+    ]);
+
+    await expect(
+      service.create(
+        {
+          conductorId: 'driver-1',
+          origenNombre: 'Bogotá',
+          origenLat: 4.711,
+          origenLon: -74.0721,
+          destinoNombre: 'Girardot (Centro Logístico)',
+          destinoLat: 4.3014,
+          destinoLon: -74.8061,
+          etaPactado: new Date().toISOString(),
+          distanciaTotalKm: 135.5,
+          tiempoEstimadoBaseMin: 180,
+        },
+        'operator-1',
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(routesRepo.save).not.toHaveBeenCalled();
+  });
+
   it('exige un motivo obligatorio al suspender una ruta', async () => {
     const driver = { id: 'driver-1', rol: 'conductor' };
 

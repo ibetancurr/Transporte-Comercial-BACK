@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, Repository } from 'typeorm';
+import { ILike, In, Repository } from 'typeorm';
 import { RouteEntity } from './entities/route.entity';
 import { PodEntity } from './entities/pod.entity';
 import { InspectionEntity } from './entities/inspection.entity';
@@ -8,7 +8,7 @@ import { RouteAuditEntity } from './entities/route-audit.entity';
 import { IncidentEntity } from '../road-incidents/incident.entity';
 import { CreateRouteDto, CreatePodDto, CreateInspectionDto, SuspendRouteDto } from './route.dto';
 import { RouteStatus } from '../shared/types';
-import { calculateDelay } from '../delay-engine/calculate-delay';
+import { calculateDelay, distanceKm } from '../delay-engine/calculate-delay';
 
 @Injectable()
 export class RoutesService {
@@ -50,8 +50,45 @@ export class RoutesService {
     return route;
   }
 
+  private normalizeLocationName(name: string): string {
+    return name
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ');
+  }
+
   async create(dto: CreateRouteDto, usuarioId: string) {
     const targetUserId = dto.conductorId || usuarioId;
+
+    // Regla de negocio: un conductor no puede tener 2 rutas abiertas con el mismo destino al mismo tiempo
+    const openRoutes = await this.routes.find({
+      where: {
+        usuarioId: targetUserId,
+        estado: In([
+          RouteStatus.PENDING,
+          RouteStatus.IN_TRANSIT,
+          RouteStatus.SUSPENDED,
+          RouteStatus.DELAYED,
+        ]),
+      },
+    });
+
+    const normalizedNewDest = this.normalizeLocationName(dto.destinoNombre);
+    const duplicateDest = openRoutes.find((existing) => {
+      const sameName = this.normalizeLocationName(existing.destinoNombre) === normalizedNewDest;
+      const closeCoords =
+        distanceKm(existing.destinoLat, existing.destinoLon, dto.destinoLat, dto.destinoLon) <= 1;
+      return sameName || closeCoords;
+    });
+
+    if (duplicateDest) {
+      throw new BadRequestException(
+        `El conductor ya tiene una ruta activa o pendiente hacia ${duplicateDest.destinoNombre}. Finalice o cancele esa orden antes de asignar otra al mismo destino.`,
+      );
+    }
+
     const entity = this.routes.create({
       ...dto,
       usuarioId: targetUserId,
