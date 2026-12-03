@@ -9,6 +9,7 @@ build
 coverage
 *.log
 *.tsbuildinfo
+/src/generated/prisma
 .DS_Store
 Thumbs.db
 .idea

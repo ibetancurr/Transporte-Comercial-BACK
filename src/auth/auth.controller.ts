@@ -5,7 +5,7 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { MobileEmailDto, MobileLoginDto, MobileRegisterDto, MobileAnswerDto, MobileResetDto } from './dto/mobile-auth.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
-import { UserEntity } from '../users/entities/user.entity';
+import { AuthenticatedUser } from '../shared/types';
 import { Request } from 'express';
 
 @ApiTags('Autenticación')
@@ -32,7 +32,7 @@ export class AuthController {
 
   @Get('me') @UseGuards(JwtAuthGuard)
   me(@Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return { id: user.id, nombre: user.nombre, correo: user.documento, rol: user.rol };
   }
 

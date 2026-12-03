@@ -1,6 +1,5 @@
 import '../../env';
-import { DataSource } from 'typeorm';
-import { IncidentEntity } from '../../road-incidents/incident.entity';
+import { PrismaClient } from '../../generated/prisma/client';
 import { IncidentSeverity, IncidentType } from '../../shared/types';
 
 export interface SeedIncidentItem {
@@ -88,48 +87,40 @@ export const INCIDENTES_INVIAS_SEED: SeedIncidentItem[] = [
   },
 ];
 
-export async function seedIncidentes(existingDataSource?: DataSource): Promise<{
+export async function seedIncidentes(existingClient?: PrismaClient): Promise<{
   inserted: number;
   skipped: number;
 }> {
-  const ownsConnection = !existingDataSource;
-  const dataSource =
-    existingDataSource ??
-    new DataSource({
-      type: 'postgres',
-      host: process.env.DB_HOST || 'localhost',
-      port: parseInt(process.env.DB_PORT || '5432', 10),
-      username: process.env.DB_USER || 'postgres',
-      password: process.env.DB_PASSWORD || 'postgrespassword',
-      database: process.env.DB_NAME || 'transporte_colombia',
-      entities: [IncidentEntity],
-      synchronize: false,
-    });
-
-  if (ownsConnection) {
-    await dataSource.initialize();
-  }
-
-  let inserted = 0;
-  let skipped = 0;
+  const ownsClient = !existingClient;
+  const prisma = existingClient ?? new PrismaClient();
 
   try {
-    const repo = dataSource.getRepository(IncidentEntity);
+    if (ownsClient) {
+      await prisma.$connect();
+    }
+
+    let inserted = 0;
+    let skipped = 0;
     for (const item of INCIDENTES_INVIAS_SEED) {
-      const existing = await repo.findOne({
+      const existing = await prisma.incident.findFirst({
         where: { idFuenteExterna: item.idFuenteExterna },
+        select: { id: true },
       });
       if (existing) {
         skipped++;
-        continue;
+      } else {
+        await prisma.incident.create({ data: item });
+        inserted++;
       }
-      await repo.save(repo.create(item));
-      inserted++;
     }
-    return { inserted, skipped };
+
+    return {
+      inserted,
+      skipped,
+    };
   } finally {
-    if (ownsConnection && dataSource.isInitialized) {
-      await dataSource.destroy();
+    if (ownsClient) {
+      await prisma.$disconnect();
     }
   }
 }

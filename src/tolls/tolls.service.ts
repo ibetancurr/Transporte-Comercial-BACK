@@ -1,11 +1,10 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { TollEntity } from './entities/toll.entity';
+import { Toll } from '../generated/prisma/client';
+import { PrismaService } from '../database/prisma.service';
 import { EstimateTollsDto } from './tolls.dto';
 import { distanceKm } from '../delay-engine/calculate-delay';
 
-export const PEAJES_NACIONALES_SEED: Array<Omit<TollEntity, 'id' | 'actualizadoEn'>> = [
+export const PEAJES_NACIONALES_SEED: Array<Omit<Toll, 'id' | 'actualizadoEn'>> = [
   {
     nombrePeaje: 'Peaje Chusacá',
     concesionVial: 'Vía Sumapaz (Vía 40 Express)',
@@ -154,24 +153,20 @@ export const PEAJES_NACIONALES_SEED: Array<Omit<TollEntity, 'id' | 'actualizadoE
 
 @Injectable()
 export class TollsService implements OnModuleInit {
-  constructor(
-    @InjectRepository(TollEntity)
-    private readonly tollsRepository: Repository<TollEntity>,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async onModuleInit() {
-    try {
-      const count = await this.tollsRepository.count();
-      if (count === 0) {
-        await this.tollsRepository.save(this.tollsRepository.create(PEAJES_NACIONALES_SEED));
-      }
-    } catch {
-      // Evita interrumpir arranque si la base aún se inicializa en pruebas unitarias
+    const count = await this.prisma.toll.count();
+    if (count === 0) {
+      await this.prisma.toll.createMany({
+        data: PEAJES_NACIONALES_SEED,
+        skipDuplicates: true,
+      });
     }
   }
 
   findAll() {
-    return this.tollsRepository.find({ order: { nombrePeaje: 'ASC' } });
+    return this.prisma.toll.findMany({ orderBy: { nombrePeaje: 'asc' } });
   }
 
   private resolveTollCategory(categoriaVehiculo: EstimateTollsDto['categoriaVehiculo']): 'I' | 'II' | 'III' | 'IV' | 'V' {
@@ -187,7 +182,7 @@ export class TollsService implements OnModuleInit {
     }
   }
 
-  private getTarifaByCategory(toll: TollEntity, cat: 'I' | 'II' | 'III' | 'IV' | 'V'): number {
+  private getTarifaByCategory(toll: Toll, cat: 'I' | 'II' | 'III' | 'IV' | 'V'): number {
     switch (cat) {
       case 'I':
         return toll.tarifaCatI;
