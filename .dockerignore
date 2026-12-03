@@ -1,0 +1,16 @@
+node_modules
+dist
+build
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+docs
+scripts
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+.idea
+.vscode
