@@ -113,6 +113,12 @@ export class RoutesService {
   ) {
     const route = await this.findAuthorized(id, user);
 
+    if (route.estado === RouteStatus.CANCELLED || route.estado === RouteStatus.COMPLETED) {
+      throw new BadRequestException(
+        `No se puede cambiar el estado de una ruta ${route.estado}. Cree un nuevo despacho si requiere otro viaje.`,
+      );
+    }
+
     // Regla de negocio: un conductor solo puede tener 1 viaje activo a la vez
     if (estado === RouteStatus.IN_TRANSIT) {
       const activeTrip = await this.routes.findOne({
@@ -162,6 +168,11 @@ export class RoutesService {
     }
 
     const route = await this.findAuthorized(id, user);
+    if (route.estado === RouteStatus.CANCELLED || route.estado === RouteStatus.COMPLETED) {
+      throw new BadRequestException(
+        `No se puede suspender una ruta que ya se encuentra ${route.estado}.`,
+      );
+    }
     const estadoAnterior = route.estado;
     const motivoCompleto = dto.observaciones?.trim()
       ? `${motivoLimpio}: ${dto.observaciones.trim()}`

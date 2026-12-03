@@ -7,6 +7,7 @@ import { RoadIncidentsModule } from './road-incidents/road-incidents.module';
 import { TelemetryModule } from './telemetry/telemetry.module';
 import { DelayEngineModule } from './delay-engine/delay-engine.module';
 import { TollsModule } from './tolls/tolls.module';
+import { AnalyticsModule } from './analytics/analytics.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -19,6 +20,7 @@ import { AppController } from './app.controller';
     TelemetryModule,
     DelayEngineModule,
     TollsModule,
+    AnalyticsModule,
   ],
   controllers: [AppController],
 })

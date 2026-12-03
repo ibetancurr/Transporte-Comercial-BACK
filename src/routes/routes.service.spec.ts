@@ -376,4 +376,27 @@ describe('RoutesService y Motor de Retrasos', () => {
     expect(updated?.destinoNombre).toBe('Ibagué');
     expect(auditsRepo.save).toHaveBeenCalledTimes(1);
   });
+
+  it('impide reactivar o suspender una ruta que ya fue cancelada o completada', async () => {
+    const operator = { id: 'op-1', rol: 'operador' };
+    routesRepo.findOne.mockResolvedValueOnce({
+      id: 'route-cancelled',
+      usuarioId: 'driver-1',
+      estado: RouteStatus.CANCELLED,
+    });
+
+    await expect(
+      service.updateStatus('route-cancelled', RouteStatus.IN_TRANSIT, operator),
+    ).rejects.toThrow(BadRequestException);
+
+    routesRepo.findOne.mockResolvedValueOnce({
+      id: 'route-completed',
+      usuarioId: 'driver-1',
+      estado: RouteStatus.COMPLETED,
+    });
+
+    await expect(
+      service.suspendRoute('route-completed', { motivo: 'Prueba' }, operator),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

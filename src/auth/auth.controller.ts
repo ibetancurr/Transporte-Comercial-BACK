@@ -1,9 +1,9 @@
-import { Controller, Post, Get, Req, UseGuards, Body, HttpCode, HttpStatus } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { Controller, Post, Get, Patch, Req, UseGuards, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
-import { MobileEmailDto, MobileLoginDto, MobileRegisterDto, MobileAnswerDto, MobileResetDto } from './dto/mobile-auth.dto';
+import { MobileEmailDto, MobileLoginDto, MobileRegisterDto, MobileAnswerDto, MobileResetDto, ChangePasswordDto } from './dto/mobile-auth.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { UserEntity } from '../users/entities/user.entity';
 import { Request } from 'express';
@@ -39,6 +39,21 @@ export class AuthController {
 
   @Post('mobile/recovery/reset') @HttpCode(HttpStatus.OK)
   reset(@Body() dto: MobileResetDto) { return this.authService.resetMobilePassword(dto.correo, dto.respuesta, dto.nuevaContrasena); }
+
+  @Patch('change-password')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cambiar contraseña del usuario autenticado' })
+  @ApiResponse({ status: 200, description: 'Contraseña actualizada exitosamente' })
+  changePassword(@Body() dto: ChangePasswordDto, @Req() req: Request) {
+    const user = req.user as UserEntity;
+    return this.authService.changeAuthenticatedPassword(
+      user.documento,
+      dto.contrasenaActual,
+      dto.nuevaContrasena,
+    );
+  }
 
   @Post('register')
   @ApiOperation({ summary: 'Registrar un nuevo usuario conductor u operador' })
