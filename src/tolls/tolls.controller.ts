@@ -1,48 +1,27 @@
-import {
-  Body,
-  Controller,
-  ForbiddenException,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Post,
-  Req,
-  UseGuards,
-} from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Request } from 'express';
+import { Controller, Get, Post, Body, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { UserEntity } from '../users/entities/user.entity';
-import { UserRole } from '../shared/types';
 import { TollsService } from './tolls.service';
-import { CreateTollDto, EstimateTollsDto } from './dto/toll.dto';
+import { EstimateTollsDto } from './tolls.dto';
 
-@ApiTags('Peajes')
-@ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@ApiTags('Peajes y Costos Viales')
 @Controller()
 export class TollsController {
   constructor(private readonly tollsService: TollsService) {}
 
   @Get('tolls')
-  @ApiOperation({ summary: 'Listar estaciones de peaje activas en Colombia' })
-  list() {
-    return this.tollsService.findAllActive();
-  }
-
-  @Post('tolls')
-  @ApiOperation({ summary: 'Registrar una nueva estación de peaje (solo operador)' })
-  create(@Body() dto: CreateTollDto, @Req() req: Request) {
-    if ((req.user as UserEntity).rol !== UserRole.DISPATCHER) {
-      throw new ForbiddenException('Se requiere rol operador');
-    }
-    return this.tollsService.create(dto);
+  @ApiOperation({ summary: 'Listar catálogo de estaciones de peaje nacionales con tarifas por categoría' })
+  @ApiResponse({ status: 200, description: 'Catálogo de estaciones de peaje en Colombia' })
+  listTolls() {
+    return this.tollsService.findAll();
   }
 
   @Post('routes/estimate-tolls')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Estimar peajes que interceptan un corredor vial y su costo acumulado en COP' })
-  estimate(@Body() dto: EstimateTollsDto) {
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Estimar estaciones de peaje y costo total en COP según categoría vehicular (C2, C3, C3S3)' })
+  @ApiResponse({ status: 201, description: 'Desglose de peajes interceptados y costo acumulado en COP' })
+  estimateRouteTolls(@Body() dto: EstimateTollsDto) {
     return this.tollsService.estimateTolls(dto);
   }
 }

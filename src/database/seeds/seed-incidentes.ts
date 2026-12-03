@@ -3,75 +3,87 @@ import { DataSource } from 'typeorm';
 import { IncidentEntity } from '../../road-incidents/incident.entity';
 import { IncidentSeverity, IncidentType } from '../../shared/types';
 
-export const INVIAS_MOUNTAIN_PASS_INCIDENTS: Array<Partial<IncidentEntity>> = [
+export interface SeedIncidentItem {
+  idFuenteExterna: string;
+  tipoEvento: IncidentType;
+  gravedad: IncidentSeverity;
+  descripcion: string;
+  viaCodigo: string;
+  latitud: number;
+  longitud: number;
+  radioAfectacionKm: number;
+  retrasoEstimadoMin: number;
+  fuente: string;
+  estado: string;
+}
+
+/**
+ * Semilla oficial de incidentes viales sobre pasos críticos de cordillera en Colombia.
+ */
+export const INCIDENTES_INVIAS_SEED: SeedIncidentItem[] = [
   {
-    idFuenteExterna: 'INVIAS-LA-LINEA-001',
-    tipoEvento: IncidentType.ONE_LANE_PASS,
-    gravedad: IncidentSeverity.HIGH,
-    descripcion:
-      'Alto de La Línea (Ruta 4003, sector Cajamarca - Calarcá PR 18+400): paso restringido a un carril por estabilización de talud y tráfico pesado de carga.',
-    viaCodigo: '4003',
-    latitud: 4.4475,
-    longitud: -75.5658,
-    radioAfectacionKm: 12,
-    retrasoEstimadoMin: 45,
-    fuente: 'invias',
-    estado: 'activo',
-  },
-  {
-    idFuenteExterna: 'INVIAS-CANON-CAUCA-002',
+    idFuenteExterna: 'INVIAS-767-LINEA-001',
     tipoEvento: IncidentType.LANDSLIDE,
     gravedad: IncidentSeverity.CRITICAL,
-    descripcion:
-      'Cañón del Cauca (Ruta 25B, sector La Pintada - Bolombolo PR 42+100): caída de material rocoso sobre la calzada con cierres intermitentes.',
-    viaCodigo: '25B',
-    latitud: 5.7447,
-    longitud: -75.6056,
-    radioAfectacionKm: 15,
+    descripcion: 'Cierre parcial por derrumbe en Alto de La Línea km 38, remoción de material con maquinaria amarilla.',
+    viaCodigo: 'Ruta Nacional 40 (Alto de La Línea)',
+    latitud: 4.4486,
+    longitud: -75.5562,
+    radioAfectacionKm: 6.0,
+    retrasoEstimadoMin: 110,
+    fuente: 'INVIAS #767',
+    estado: 'activo',
+  },
+  {
+    idFuenteExterna: 'INVIAS-767-CAUCA-002',
+    tipoEvento: IncidentType.ONE_LANE_PASS,
+    gravedad: IncidentSeverity.HIGH,
+    descripcion: 'Paso alternado a un carril en el Cañón del Cauca sector La Pintada por pérdida parcial de banca.',
+    viaCodigo: 'Ruta Nacional 25 (Cañón del Cauca)',
+    latitud: 5.7489,
+    longitud: -75.6041,
+    radioAfectacionKm: 4.5,
+    retrasoEstimadoMin: 55,
+    fuente: 'INVIAS #767',
+    estado: 'activo',
+  },
+  {
+    idFuenteExterna: 'INVIAS-767-LLANO-003',
+    tipoEvento: IncidentType.WEATHER,
+    gravedad: IncidentSeverity.HIGH,
+    descripcion: 'Lluvias intensas y caída de material rocoso en Vía al Llano sector Guayabetal km 58.',
+    viaCodigo: 'Ruta Nacional 40 (Vía al Llano)',
+    latitud: 4.2156,
+    longitud: -73.8142,
+    radioAfectacionKm: 5.0,
     retrasoEstimadoMin: 75,
-    fuente: 'invias',
+    fuente: 'INVIAS #767 / Coviandina',
     estado: 'activo',
   },
   {
-    idFuenteExterna: 'INVIAS-VIA-LLANO-003',
-    tipoEvento: IncidentType.TOTAL_CLOSURE,
-    gravedad: IncidentSeverity.CRITICAL,
-    descripcion:
-      'Vía al Llano (Ruta 4006, sector Guayabetal - Chirajara PR 58+000): cierre preventivo nocturno y control alternado por saturación de ladera.',
-    viaCodigo: '4006',
-    latitud: 4.2056,
-    longitud: -73.7917,
-    radioAfectacionKm: 14,
-    retrasoEstimadoMin: 90,
-    fuente: 'invias',
+    idFuenteExterna: 'INVIAS-767-VENTANAS-004',
+    tipoEvento: IncidentType.MAINTENANCE,
+    gravedad: IncidentSeverity.MEDIUM,
+    descripcion: 'Mantenimiento preventivo y estabilización de talud en Alto de Ventanas (Antioquia).',
+    viaCodigo: 'Ruta Nacional 25 (Alto de Ventanas)',
+    latitud: 7.0684,
+    longitud: -75.4461,
+    radioAfectacionKm: 3.5,
+    retrasoEstimadoMin: 40,
+    fuente: 'INVIAS #767',
     estado: 'activo',
   },
   {
-    idFuenteExterna: 'INVIAS-VENTANAS-004',
+    idFuenteExterna: 'INVIAS-767-LETRAS-005',
     tipoEvento: IncidentType.WEATHER,
     gravedad: IncidentSeverity.MEDIUM,
-    descripcion:
-      'Alto de Ventanas (Ruta 2511, sector Yarumal - Valdivia PR 67+200): neblina densa, calzada húmeda y reducción de velocidad para tractocamiones.',
-    viaCodigo: '2511',
-    latitud: 7.0714,
-    longitud: -75.4419,
-    radioAfectacionKm: 10,
+    descripcion: 'Neblina densa y visibilidad reducida a 30 metros en el Páramo de Letras.',
+    viaCodigo: 'Ruta Nacional 50 (Páramo de Letras)',
+    latitud: 5.0442,
+    longitud: -75.3318,
+    radioAfectacionKm: 5.5,
     retrasoEstimadoMin: 35,
-    fuente: 'invias',
-    estado: 'activo',
-  },
-  {
-    idFuenteExterna: 'INVIAS-PARAMO-LETRAS-005',
-    tipoEvento: IncidentType.MAINTENANCE,
-    gravedad: IncidentSeverity.HIGH,
-    descripcion:
-      'Páramo de Letras (Ruta 5005, sector Manizales - Fresno PR 31+800): mantenimiento de banca vial y neblina severa en alta montaña.',
-    viaCodigo: '5005',
-    latitud: 5.0444,
-    longitud: -75.3292,
-    radioAfectacionKm: 12,
-    retrasoEstimadoMin: 50,
-    fuente: 'invias',
+    fuente: 'IDEAM / INVIAS #767',
     estado: 'activo',
   },
 ];
@@ -103,7 +115,7 @@ export async function seedIncidentes(existingDataSource?: DataSource): Promise<{
 
   try {
     const repo = dataSource.getRepository(IncidentEntity);
-    for (const item of INVIAS_MOUNTAIN_PASS_INCIDENTS) {
+    for (const item of INCIDENTES_INVIAS_SEED) {
       const existing = await repo.findOne({
         where: { idFuenteExterna: item.idFuenteExterna },
       });

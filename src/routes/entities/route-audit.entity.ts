@@ -1,9 +1,8 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
 import { RouteEntity } from './route.entity';
-import { UserEntity } from '../../users/entities/user.entity';
 import { RouteStatus } from '../../shared/types';
 
-@Entity('auditoria_rutas')
+@Entity('rutas_auditoria')
 export class RouteAuditEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -15,15 +14,11 @@ export class RouteAuditEntity {
   @JoinColumn({ name: 'routeId' })
   route: RouteEntity;
 
-  @Column({ type: 'uuid', nullable: true })
-  usuarioId?: string;
+  @Column('uuid')
+  usuarioId: string;
 
-  @ManyToOne(() => UserEntity, { onDelete: 'SET NULL', nullable: true })
-  @JoinColumn({ name: 'usuarioId' })
-  usuario?: UserEntity;
-
-  @Column({ type: 'enum', enum: RouteStatus, nullable: true })
-  estadoAnterior?: RouteStatus;
+  @Column({ type: 'enum', enum: RouteStatus })
+  estadoAnterior: RouteStatus;
 
   @Column({ type: 'enum', enum: RouteStatus })
   estadoNuevo: RouteStatus;
@@ -31,6 +26,12 @@ export class RouteAuditEntity {
   @Column({ type: 'text', nullable: true })
   motivo?: string;
 
-  @CreateDateColumn({ type: 'timestamptz', name: 'fecha_cambio' })
-  fechaCambio: Date;
+  @Column({ type: 'double precision', nullable: true })
+  latitud?: number;
+
+  @Column({ type: 'double precision', nullable: true })
+  longitud?: number;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  registradoEn: Date;
 }

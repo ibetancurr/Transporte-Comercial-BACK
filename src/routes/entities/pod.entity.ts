@@ -1,8 +1,7 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
 import { RouteEntity } from './route.entity';
-import { UserEntity } from '../../users/entities/user.entity';
 
-@Entity('pruebas_entrega')
+@Entity('pruebas_entrega_pod')
 export class PodEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -15,27 +14,32 @@ export class PodEntity {
   route: RouteEntity;
 
   @Column('uuid')
-  usuarioId: string;
+  registradoPorId: string;
 
-  @ManyToOne(() => UserEntity, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'usuarioId' })
-  usuario: UserEntity;
+  @Column('text')
+  firmaBase64: string;
 
   @Column({ type: 'varchar', length: 150 })
-  receptorNombre: string;
+  nombreReceptor: string;
 
-  @Column({ type: 'varchar', length: 40 })
-  receptorCedula: string;
-
-  @Column({ type: 'text' })
-  firmaBase64: string;
+  @Column({ type: 'varchar', length: 50 })
+  cedulaReceptor: string;
 
   @Column({ type: 'text', nullable: true })
   observaciones?: string;
 
   @Column({ type: 'jsonb', default: () => "'[]'" })
-  fotografias: string[];
+  fotosEvidencia: string[];
 
-  @CreateDateColumn({ type: 'timestamptz', name: 'registrado_en' })
-  registradoEn: Date;
+  @Column('timestamptz')
+  fechaHoraEntrega: Date;
+
+  @Column('double precision')
+  latitudEntrega: number;
+
+  @Column('double precision')
+  longitudEntrega: number;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  creadoEn: Date;
 }

@@ -1,7 +1,22 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsString, IsNotEmpty, IsLatitude, IsLongitude, IsNumber, Min, IsOptional, IsEnum, IsISO8601, IsArray, ValidateNested, IsInt, IsUUID, IsBoolean } from 'class-validator';
-import { RouteStatus, SuspensionReason } from '../shared/types';
+import {
+  IsString,
+  IsNotEmpty,
+  IsLatitude,
+  IsLongitude,
+  IsNumber,
+  Min,
+  IsOptional,
+  IsEnum,
+  IsISO8601,
+  IsArray,
+  ValidateNested,
+  IsInt,
+  IsUUID,
+  IsBoolean,
+} from 'class-validator';
+import { RouteStatus } from '../shared/types';
 
 export class SegmentDto {
   @ApiProperty()
@@ -25,6 +40,8 @@ export class SegmentDto {
 }
 
 export class CreateRouteDto {
+  @ApiProperty({ required: false })
+  @IsOptional() @IsUUID() conductorId?: string;
   @ApiProperty({ required: false })
   @IsOptional() @IsString() codigoManifiesto?: string;
   @ApiProperty()
@@ -51,78 +68,143 @@ export class CreateRouteDto {
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SegmentDto) tramos?: SegmentDto[];
 }
 
-export class CreatePodDto {
-  @ApiProperty({ example: 'Carlos Méndez' })
-  @IsString()
-  @IsNotEmpty()
-  receptorNombre: string;
+export class UpdateRouteStatusDto {
+  @ApiProperty({ enum: RouteStatus })
+  @IsEnum(RouteStatus)
+  estado: RouteStatus;
 
-  @ApiProperty({ example: '1020304050' })
-  @IsString()
-  @IsNotEmpty()
-  receptorCedula: string;
-
-  @ApiProperty({ description: 'Firma digital en formato base64' })
-  @IsString()
-  @IsNotEmpty()
-  firmaBase64: string;
-
-  @ApiProperty({ required: false, example: 'Mercancía recibida completa sin novedades' })
+  @ApiProperty({ required: false, description: 'Motivo u observación del cambio de estado' })
   @IsOptional()
   @IsString()
-  observaciones?: string;
+  motivo?: string;
 
-  @ApiProperty({ required: false, type: [String], description: 'Lista de fotografías de respaldo en base64 o URL' })
+  @ApiProperty({ required: false })
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  fotografias?: string[];
+  @IsLatitude()
+  latitud?: number;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLongitude()
+  longitud?: number;
 }
 
-export class CreatePreInspectionDto {
-  @ApiProperty({ example: true })
-  @IsBoolean()
-  frenosOk: boolean;
-
-  @ApiProperty({ example: true })
-  @IsBoolean()
-  lucesOk: boolean;
-
-  @ApiProperty({ example: true })
-  @IsBoolean()
-  llantasOk: boolean;
-
-  @ApiProperty({ example: true })
-  @IsBoolean()
-  documentosOk: boolean;
-
-  @ApiProperty({ example: true })
-  @IsBoolean()
-  cargaAseguradaOk: boolean;
-
-  @ApiProperty({ required: false, default: true })
-  @IsOptional()
-  @IsBoolean()
-  nivelFluidosOk?: boolean;
-
-  @ApiProperty({ required: false, default: true })
-  @IsOptional()
-  @IsBoolean()
-  kitCarreteraOk?: boolean;
+export class SuspendRouteDto {
+  @ApiProperty({
+    description: 'Motivo obligatorio de la suspensión temporal en carretera (ej. derrumbe, falla_mecanica, descanso, autoridades)',
+    example: 'derrumbe_bloqueo',
+  })
+  @IsString()
+  @IsNotEmpty({ message: 'Debe indicar el motivo de la suspensión de la ruta' })
+  motivo: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
   observaciones?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLatitude()
+  latitud?: number;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLongitude()
+  longitud?: number;
 }
 
-export class SuspendRouteDto {
-  @ApiProperty({ enum: SuspensionReason, example: SuspensionReason.LANDSLIDE })
-  @IsEnum(SuspensionReason)
+export class CreatePodDto {
+  @ApiProperty({ description: 'Firma digital del receptor codificada en Base64 o trazo SVG/Base64' })
+  @IsString()
   @IsNotEmpty()
-  motivo: SuspensionReason;
+  firmaBase64: string;
 
-  @ApiProperty({ required: false, example: 'Cierre preventivo en sector Chirajara' })
+  @ApiProperty({ example: 'Juan Pérez' })
+  @IsString()
+  @IsNotEmpty()
+  nombreReceptor: string;
+
+  @ApiProperty({ example: '1018456789' })
+  @IsString()
+  @IsNotEmpty()
+  cedulaReceptor: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  observaciones?: string;
+
+  @ApiProperty({ type: [String], required: false, default: [] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  fotosEvidencia?: string[];
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsISO8601()
+  fechaHoraEntrega?: string;
+
+  @ApiProperty({ example: 4.3014 })
+  @IsLatitude()
+  latitudEntrega: number;
+
+  @ApiProperty({ example: -74.8061 })
+  @IsLongitude()
+  longitudEntrega: number;
+}
+
+export class CreateInspectionDto {
+  @ApiProperty()
+  @IsBoolean()
+  frenos: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  nivelAceite: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  presionLlantas: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  luces: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  kitCarreteras: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  soatVigente: boolean;
+
+  @ApiProperty({ required: false, example: '2027-06-30' })
+  @IsOptional()
+  @IsString()
+  soatVencimiento?: string;
+
+  @ApiProperty()
+  @IsBoolean()
+  revisionTecnicoMecanicaVigente: boolean;
+
+  @ApiProperty({ required: false, example: '2027-08-15' })
+  @IsOptional()
+  @IsString()
+  revisionTecnicoMecanicaVencimiento?: string;
+
+  @ApiProperty({ description: 'Firma o confirmación de conformidad del conductor' })
+  @IsString()
+  @IsNotEmpty()
+  firmaConformidadConductor: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsISO8601()
+  fechaInspeccion?: string;
+
+  @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
   observaciones?: string;

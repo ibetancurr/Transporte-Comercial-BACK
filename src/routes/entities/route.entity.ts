@@ -32,5 +32,6 @@ export class RouteEntity {
   @Column('double precision') distanciaTotalKm: number;
   @Column('double precision') tiempoEstimadoBaseMin: number;
   @Column({ type: 'enum', enum: RouteStatus, default: RouteStatus.PENDING }) estado: RouteStatus;
+  @Column({ type: 'text', nullable: true }) motivoSuspension?: string;
   @Column({ type: 'jsonb', default: () => "'[]'" }) tramos: RouteSegment[];
 }

@@ -6,8 +6,8 @@ import { TollsController } from './tolls.controller';
 
 @Module({
   imports: [TypeOrmModule.forFeature([TollEntity])],
-  providers: [TollsService],
   controllers: [TollsController],
+  providers: [TollsService],
   exports: [TollsService],
 })
 export class TollsModule {}

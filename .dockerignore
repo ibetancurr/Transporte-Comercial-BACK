@@ -6,8 +6,7 @@ build
 .env
 .env.*
 !.env.example
-docs
-scripts
+coverage
 *.log
 *.tsbuildinfo
 .DS_Store

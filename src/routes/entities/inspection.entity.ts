@@ -1,6 +1,5 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
 import { RouteEntity } from './route.entity';
-import { UserEntity } from '../../users/entities/user.entity';
 
 @Entity('inspecciones_preoperacionales')
 export class InspectionEntity {
@@ -15,39 +14,47 @@ export class InspectionEntity {
   route: RouteEntity;
 
   @Column('uuid')
-  usuarioId: string;
+  conductorId: string;
 
-  @ManyToOne(() => UserEntity, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'usuarioId' })
-  usuario: UserEntity;
+  @Column('boolean')
+  frenos: boolean;
 
-  @Column({ type: 'boolean' })
-  frenosOk: boolean;
+  @Column('boolean')
+  nivelAceite: boolean;
 
-  @Column({ type: 'boolean' })
-  lucesOk: boolean;
+  @Column('boolean')
+  presionLlantas: boolean;
 
-  @Column({ type: 'boolean' })
-  llantasOk: boolean;
+  @Column('boolean')
+  luces: boolean;
 
-  @Column({ type: 'boolean' })
-  documentosOk: boolean;
+  @Column('boolean')
+  kitCarreteras: boolean;
 
-  @Column({ type: 'boolean' })
-  cargaAseguradaOk: boolean;
+  @Column('boolean')
+  soatVigente: boolean;
 
-  @Column({ type: 'boolean', default: true })
-  nivelFluidosOk: boolean;
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  soatVencimiento?: string;
 
-  @Column({ type: 'boolean', default: true })
-  kitCarreteraOk: boolean;
+  @Column('boolean')
+  revisionTecnicoMecanicaVigente: boolean;
 
-  @Column({ type: 'boolean' })
-  aprobada: boolean;
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  revisionTecnicoMecanicaVencimiento?: string;
+
+  @Column('text')
+  firmaConformidadConductor: string;
+
+  @Column('timestamptz')
+  fechaInspeccion: Date;
 
   @Column({ type: 'text', nullable: true })
   observaciones?: string;
 
-  @CreateDateColumn({ type: 'timestamptz', name: 'fecha_inspeccion' })
-  fechaInspeccion: Date;
+  @Column('boolean', { default: true })
+  aprobada: boolean;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  creadoEn: Date;
 }
