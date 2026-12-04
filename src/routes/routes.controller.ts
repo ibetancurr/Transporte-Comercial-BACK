@@ -2,7 +2,7 @@ import { Controller, Get, Post, Patch, Put, Body, Param, Req, UseGuards, ParseUU
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { UserEntity } from '../users/entities/user.entity';
+import { AuthenticatedUser } from '../shared/types';
 import { RoutesService } from './routes.service';
 import {
   CreateRouteDto,
@@ -31,7 +31,7 @@ export class RoutesController {
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Listar rutas (propias para conductor, todas para operador)' })
   list(@Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.list(user.id, user.rol);
   }
 
@@ -40,7 +40,7 @@ export class RoutesController {
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Crear o despachar una nueva ruta' })
   create(@Body() dto: CreateRouteDto, @Req() req: Request) {
-    return this.routes.create(dto, (req.user as UserEntity).id);
+    return this.routes.create(dto, (req.user as AuthenticatedUser).id);
   }
 
   @Get(':id')
@@ -48,7 +48,7 @@ export class RoutesController {
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Obtener detalle de ruta' })
   get(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
-    return this.routes.findOwned(id, (req.user as UserEntity).id);
+    return this.routes.findOwned(id, (req.user as AuthenticatedUser).id);
   }
 
   @Patch(':id/status')
@@ -60,7 +60,7 @@ export class RoutesController {
     @Body() dto: UpdateRouteStatusDto,
     @Req() req: Request,
   ) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.updateStatus(id, dto.estado, user, {
       motivo: dto.motivo,
       latitud: dto.latitud,
@@ -77,7 +77,7 @@ export class RoutesController {
     @Body() dto: UpdateRouteStatusDto,
     @Req() req: Request,
   ) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.updateStatus(id, dto.estado, user, {
       motivo: dto.motivo,
       latitud: dto.latitud,
@@ -95,7 +95,7 @@ export class RoutesController {
     @Body() dto: SuspendRouteDto,
     @Req() req: Request,
   ) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.suspendRoute(id, dto, user);
   }
 
@@ -109,7 +109,7 @@ export class RoutesController {
     @Body() dto: CancelRouteDto,
     @Req() req: Request,
   ) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.cancelRoute(id, dto, user);
   }
 
@@ -123,7 +123,7 @@ export class RoutesController {
     @Body() dto: ReassignRouteDto,
     @Req() req: Request,
   ) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.reassignRoute(id, dto, user);
   }
 
@@ -137,7 +137,7 @@ export class RoutesController {
     @Body() dto: CreateInspectionDto,
     @Req() req: Request,
   ) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.createPreInspection(id, dto, user);
   }
 
@@ -146,7 +146,7 @@ export class RoutesController {
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Consultar inspecciones pre-operacionales de una ruta' })
   getPreInspections(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.getPreInspections(id, user);
   }
 
@@ -160,7 +160,7 @@ export class RoutesController {
     @Body() dto: CreatePodDto,
     @Req() req: Request,
   ) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.createPod(id, dto, user);
   }
 
@@ -169,7 +169,7 @@ export class RoutesController {
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Consultar pruebas de entrega digital (POD) de una ruta' })
   getPods(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.getPods(id, user);
   }
 
@@ -178,7 +178,7 @@ export class RoutesController {
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Consultar bitácora transaccional de auditoría de una ruta' })
   getAudit(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.routes.getAuditLogs(id, user);
   }
 }

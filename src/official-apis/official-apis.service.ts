@@ -1,8 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { TollEntity } from '../tolls/entities/toll.entity';
-import { IncidentEntity } from '../road-incidents/incident.entity';
+import { PrismaService } from '../database/prisma.service';
 import { IncidentSeverity, IncidentType } from '../shared/types';
 
 export interface OfficialSyncSourceResult {
@@ -66,18 +63,12 @@ export class OfficialApisService implements OnModuleInit {
   private readonly geoCache = new Map<string, { lat: number; lon: number }>();
   private lastSummary: OfficialSyncSummary | null = null;
 
-  constructor(
-    @InjectRepository(TollEntity)
-    private readonly tollsRepository: Repository<TollEntity>,
-    @InjectRepository(IncidentEntity)
-    private readonly incidentsRepository: Repository<IncidentEntity>,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) {
       return;
     }
-    // Sincronización inicial no bloqueante con Datos Abiertos Colombia
     void this.syncAll().catch((err) => {
       this.logger.warn(`Sincronización inicial omitida: ${err?.message || err}`);
     });
@@ -208,13 +199,12 @@ export class OfficialApisService implements OnModuleInit {
       if (!Array.isArray(rows)) throw new Error('Respuesta JSON inválida');
       result.recibidos = rows.length;
 
-      const existing = await this.tollsRepository.find();
-      const byName = new Map<string, TollEntity>();
+      const existing = await this.prisma.toll.findMany();
+      const byName = new Map<string, (typeof existing)[number]>();
       for (const item of existing) {
         byName.set(this.normalizeText(item.nombrePeaje), item);
       }
 
-      const toSave: TollEntity[] = [];
       const seenNames = new Set<string>();
 
       for (const row of rows) {
@@ -241,44 +231,40 @@ export class OfficialApisService implements OnModuleInit {
         const sector = String(row.sector || row.ubicaci_n || 'Red Vial Nacional').trim();
         const concesionVial = `${responsable} - ${sector}`.slice(0, 178);
         const viaCodigo = (
-          row.c_digo_tramo ? `Tramo ${row.c_digo_tramo}` : String(row.ubicaci_n || 'Red Vial Nacional')
+          row.c_digo_tramo
+            ? `Tramo ${row.c_digo_tramo}`
+            : String(row.ubicaci_n || 'Red Vial Nacional')
         ).slice(0, 78);
 
         seenNames.add(normKey);
         const current = byName.get(normKey);
+        const payload = {
+          concesionVial,
+          viaCodigo,
+          latitud: lat,
+          longitud: lon,
+          tarifaCatI: tarifaI,
+          tarifaCatII: tarifaII,
+          tarifaCatIII: tarifaIII,
+          tarifaCatIV: tarifaIV,
+          tarifaCatV: tarifaV,
+        };
+
         if (current) {
-          current.concesionVial = concesionVial;
-          current.viaCodigo = viaCodigo;
-          current.latitud = lat;
-          current.longitud = lon;
-          current.tarifaCatI = tarifaI;
-          current.tarifaCatII = tarifaII;
-          current.tarifaCatIII = tarifaIII;
-          current.tarifaCatIV = tarifaIV;
-          current.tarifaCatV = tarifaV;
-          toSave.push(current);
+          await this.prisma.toll.update({
+            where: { id: current.id },
+            data: payload,
+          });
           result.actualizados += 1;
         } else {
-          toSave.push(
-            this.tollsRepository.create({
+          await this.prisma.toll.create({
+            data: {
               nombrePeaje,
-              concesionVial,
-              viaCodigo,
-              latitud: lat,
-              longitud: lon,
-              tarifaCatI: tarifaI,
-              tarifaCatII: tarifaII,
-              tarifaCatIII: tarifaIII,
-              tarifaCatIV: tarifaIV,
-              tarifaCatV: tarifaV,
-            }),
-          );
+              ...payload,
+            },
+          });
           result.insertados += 1;
         }
-      }
-
-      if (toSave.length > 0) {
-        await this.tollsRepository.save(toSave);
       }
       result.ok = true;
     } catch (error: any) {
@@ -342,8 +328,8 @@ export class OfficialApisService implements OnModuleInit {
           tipoEvento === IncidentType.TOTAL_CLOSURE
             ? IncidentSeverity.CRITICAL
             : tipoEvento === IncidentType.LANDSLIDE || tipoEvento === IncidentType.ACCIDENT
-            ? IncidentSeverity.HIGH
-            : IncidentSeverity.MEDIUM;
+              ? IncidentSeverity.HIGH
+              : IncidentSeverity.MEDIUM;
 
         const retrasoEstimadoMin =
           gravedad === IncidentSeverity.CRITICAL ? 120 : gravedad === IncidentSeverity.HIGH ? 60 : 30;
@@ -351,25 +337,34 @@ export class OfficialApisService implements OnModuleInit {
           gravedad === IncidentSeverity.CRITICAL ? 5 : gravedad === IncidentSeverity.HIGH ? 3 : 2;
 
         const motivo = String(
-          row.motivo_de_la_afectaci_n_vial || row.nombre_del_sector || row.tipo_de_la_afectaci_n_vial || 'Novedad vial',
+          row.motivo_de_la_afectaci_n_vial ||
+            row.nombre_del_sector ||
+            row.tipo_de_la_afectaci_n_vial ||
+            'Novedad vial',
         ).trim();
-        const evento = String(row.evento_presentado || row.tipo_de_la_afectaci_n_vial || 'Afectación vial').trim();
+        const evento = String(
+          row.evento_presentado || row.tipo_de_la_afectaci_n_vial || 'Afectación vial',
+        ).trim();
         const descripcion = `[${municipio}, ${departamento}] ${evento}: ${motivo}`;
 
-        const existing = await this.incidentsRepository.findOne({
+        const existing = await this.prisma.incident.findFirst({
           where: { idFuenteExterna: extId },
         });
 
         if (existing) {
-          existing.descripcion = descripcion;
-          existing.viaCodigo = corredor.slice(0, 120);
-          existing.tipoEvento = tipoEvento;
-          existing.gravedad = gravedad;
-          await this.incidentsRepository.save(existing);
+          await this.prisma.incident.update({
+            where: { id: existing.id },
+            data: {
+              descripcion,
+              viaCodigo: corredor.slice(0, 120),
+              tipoEvento,
+              gravedad,
+            },
+          });
           result.actualizados += 1;
         } else {
-          await this.incidentsRepository.save(
-            this.incidentsRepository.create({
+          await this.prisma.incident.create({
+            data: {
               idFuenteExterna: extId,
               tipoEvento,
               gravedad,
@@ -381,8 +376,8 @@ export class OfficialApisService implements OnModuleInit {
               retrasoEstimadoMin,
               fuente: 'DITRA/INVIAS Datos Abiertos (7i66-rps2)',
               estado: 'activo',
-            }),
-          );
+            },
+          });
           result.insertados += 1;
         }
       }
@@ -416,7 +411,6 @@ export class OfficialApisService implements OnModuleInit {
       if (!Array.isArray(rows)) throw new Error('Respuesta JSON inválida');
       result.recibidos = rows.length;
 
-      // Deduplicar por estación conservando el reporte más reciente/intenso
       const byStation = new Map<string, any>();
       for (const row of rows) {
         const stationCode = String(row.codigoestacion || '').trim();
@@ -440,26 +434,30 @@ export class OfficialApisService implements OnModuleInit {
           valor >= 30
             ? IncidentSeverity.CRITICAL
             : valor >= 20
-            ? IncidentSeverity.HIGH
-            : IncidentSeverity.MEDIUM;
+              ? IncidentSeverity.HIGH
+              : IncidentSeverity.MEDIUM;
         const retrasoEstimadoMin =
           gravedad === IncidentSeverity.CRITICAL ? 45 : gravedad === IncidentSeverity.HIGH ? 30 : 15;
         const radioAfectacionKm = gravedad === IncidentSeverity.CRITICAL ? 8 : 5;
         const descripcion = `Alerta IDEAM lluvia intensa (${valor} mm) en ${estacion}, ${municipio} (${departamento}). Riesgo de remoción en masa y calzada húmeda.`;
 
-        const existing = await this.incidentsRepository.findOne({
+        const existing = await this.prisma.incident.findFirst({
           where: { idFuenteExterna: extId },
         });
 
         if (existing) {
-          existing.descripcion = descripcion;
-          existing.gravedad = gravedad;
-          existing.retrasoEstimadoMin = retrasoEstimadoMin;
-          await this.incidentsRepository.save(existing);
+          await this.prisma.incident.update({
+            where: { id: existing.id },
+            data: {
+              descripcion,
+              gravedad,
+              retrasoEstimadoMin,
+            },
+          });
           result.actualizados += 1;
         } else {
-          await this.incidentsRepository.save(
-            this.incidentsRepository.create({
+          await this.prisma.incident.create({
+            data: {
               idFuenteExterna: extId,
               tipoEvento: IncidentType.WEATHER,
               gravedad,
@@ -471,8 +469,8 @@ export class OfficialApisService implements OnModuleInit {
               retrasoEstimadoMin,
               fuente: 'IDEAM Datos Abiertos (s54a-sgyg)',
               estado: 'activo',
-            }),
-          );
+            },
+          });
           result.insertados += 1;
         }
       }

@@ -1,11 +1,10 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { TollEntity } from './entities/toll.entity';
+import { Toll } from '../generated/prisma/client';
+import { PrismaService } from '../database/prisma.service';
 import { EstimateTollsDto } from './tolls.dto';
 import { distanceKm } from '../delay-engine/calculate-delay';
 
-export const PEAJES_NACIONALES_SEED: Array<Omit<TollEntity, 'id' | 'actualizadoEn'>> = [
+export const PEAJES_NACIONALES_SEED: Array<Omit<Toll, 'id' | 'actualizadoEn'>> = [
   {
     nombrePeaje: 'Peaje Chusacá',
     concesionVial: 'Vía Sumapaz (Vía 40 Express)',
@@ -154,24 +153,20 @@ export const PEAJES_NACIONALES_SEED: Array<Omit<TollEntity, 'id' | 'actualizadoE
 
 @Injectable()
 export class TollsService implements OnModuleInit {
-  constructor(
-    @InjectRepository(TollEntity)
-    private readonly tollsRepository: Repository<TollEntity>,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async onModuleInit() {
-    try {
-      const count = await this.tollsRepository.count();
-      if (count === 0) {
-        await this.tollsRepository.save(this.tollsRepository.create(PEAJES_NACIONALES_SEED));
-      }
-    } catch {
-      // Evita interrumpir arranque si la base aún se inicializa en pruebas unitarias
+    const count = await this.prisma.toll.count();
+    if (count === 0) {
+      await this.prisma.toll.createMany({
+        data: PEAJES_NACIONALES_SEED,
+        skipDuplicates: true,
+      });
     }
   }
 
   findAll() {
-    return this.tollsRepository.find({ order: { nombrePeaje: 'ASC' } });
+    return this.prisma.toll.findMany({ orderBy: { nombrePeaje: 'asc' } });
   }
 
   private resolveTollCategory(categoriaVehiculo: EstimateTollsDto['categoriaVehiculo']): 'I' | 'II' | 'III' | 'IV' | 'V' {
@@ -187,7 +182,7 @@ export class TollsService implements OnModuleInit {
     }
   }
 
-  private getTarifaByCategory(toll: TollEntity, cat: 'I' | 'II' | 'III' | 'IV' | 'V'): number {
+  private getTarifaByCategory(toll: Toll, cat: 'I' | 'II' | 'III' | 'IV' | 'V'): number {
     switch (cat) {
       case 'I':
         return toll.tarifaCatI;
@@ -214,14 +209,22 @@ export class TollsService implements OnModuleInit {
     bLat: number,
     bLon: number,
   ): number {
-    const abLat = bLat - aLat;
-    const abLon = bLon - aLon;
-    const abLenSq = abLat * abLat + abLon * abLon;
+    const cosLat = Math.cos(((aLat + bLat) / 2) * (Math.PI / 180));
+    const ax = aLon * cosLat;
+    const ay = aLat;
+    const bx = bLon * cosLat;
+    const by = bLat;
+    const px = pLon * cosLat;
+    const py = pLat;
+
+    const abx = bx - ax;
+    const aby = by - ay;
+    const abLenSq = abx * abx + aby * aby;
     if (abLenSq === 0) return distanceKm(pLat, pLon, aLat, aLon);
 
-    const t = Math.max(0, Math.min(1, ((pLat - aLat) * abLat + (pLon - aLon) * abLon) / abLenSq));
-    const projLat = aLat + t * abLat;
-    const projLon = aLon + t * abLon;
+    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / abLenSq));
+    const projLat = aLat + t * (bLat - aLat);
+    const projLon = aLon + t * (bLon - aLon);
     return distanceKm(pLat, pLon, projLat, projLon);
   }
 

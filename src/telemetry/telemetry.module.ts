@@ -1,28 +1,12 @@
-import { TelemetryBatchDto } from './telemetry.dto';
 import { Module, Controller, Get, Post, Body, Req, UseGuards } from '@nestjs/common';
-import { TypeOrmModule, InjectRepository } from '@nestjs/typeorm';
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, Repository, In } from 'typeorm';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { Request } from 'express';
-import { RouteEntity } from '../routes/entities/route.entity';
+import { TelemetryBatchDto } from './telemetry.dto';
 import { RoutesModule } from '../routes/routes.module';
 import { RoutesService } from '../routes/routes.service';
-import { UserEntity } from '../users/entities/user.entity';
+import { AuthenticatedUser, RouteStatus, UserRole } from '../shared/types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RouteStatus, UserRole } from '../shared/types';
-
-@Entity('telemetria_puntos')
-export class TelemetryEntity {
-  @PrimaryGeneratedColumn('uuid') id: string;
-  @Column('uuid') routeId: string;
-  @ManyToOne(() => RouteEntity, { onDelete: 'CASCADE' }) @JoinColumn({ name: 'routeId' }) route: RouteEntity;
-  @Column('double precision') latitude: number;
-  @Column('double precision') longitude: number;
-  @Column({ type: 'double precision', nullable: true }) speedKmh?: number;
-  @Column({ type: 'double precision', nullable: true }) altitude?: number;
-  @Column({ type: 'double precision', nullable: true }) batteryLevel?: number;
-  @Column('timestamptz') capturedAt: Date;
-}
+import { PrismaService } from '../database/prisma.service';
 
 @ApiTags('Telemetría')
 @ApiBearerAuth()
@@ -30,47 +14,55 @@ export class TelemetryEntity {
 @Controller('telemetry')
 class TelemetryController {
   constructor(
-    @InjectRepository(TelemetryEntity) private readonly points: Repository<TelemetryEntity>,
-    @InjectRepository(RouteEntity) private readonly routesRepo: Repository<RouteEntity>,
+    private readonly prisma: PrismaService,
     private readonly routes: RoutesService,
   ) {}
 
   @Post('batch')
   @ApiOperation({ summary: 'Ingestar lote de puntos GPS de una ruta activa' })
   async batch(@Body() dto: TelemetryBatchDto, @Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     if (user.rol !== UserRole.DISPATCHER) {
       await this.routes.findOwned(dto.routeId, user.id);
     }
-    const entities = dto.points.map((point) =>
-      this.points.create({ ...point, routeId: dto.routeId, capturedAt: new Date(point.capturedAt) }),
-    );
-    await this.points.save(entities);
-    return { savedCount: entities.length };
+
+    const result = await this.prisma.telemetryPoint.createMany({
+      data: dto.points.map((point) => ({
+        ...point,
+        routeId: dto.routeId,
+        capturedAt: new Date(point.capturedAt),
+      })),
+    });
+
+    return { savedCount: result.count };
   }
 
   @Get('live')
   @ApiOperation({ summary: 'Obtener última ubicación GPS transmitida de cada conductor en ruta activa' })
   async livePositions(@Req() req: Request) {
-    const user = req.user as UserEntity;
-    const activeStatuses = [RouteStatus.IN_TRANSIT, RouteStatus.SUSPENDED, RouteStatus.DELAYED];
+    const user = req.user as AuthenticatedUser;
+    const activeStatuses: RouteStatus[] = [
+      RouteStatus.IN_TRANSIT,
+      RouteStatus.SUSPENDED,
+      RouteStatus.DELAYED,
+    ];
 
-    const where =
-      user.rol === UserRole.DISPATCHER
-        ? { estado: In(activeStatuses) }
-        : { usuarioId: user.id, estado: In(activeStatuses) };
-
-    const activeRoutes = await this.routesRepo.find({
-      where,
-      relations: ['usuario'],
-      order: { etaPactado: 'ASC' },
+    const activeRoutes = await this.prisma.route.findMany({
+      where:
+        user.rol === UserRole.DISPATCHER
+          ? { estado: { in: activeStatuses } }
+          : { usuarioId: user.id, estado: { in: activeStatuses } },
+      include: {
+        usuario: { select: { id: true, nombre: true } },
+      },
+      orderBy: { etaPactado: 'asc' },
     });
 
     const results = await Promise.all(
       activeRoutes.map(async (route) => {
-        const latest = await this.points.findOne({
+        const latest = await this.prisma.telemetryPoint.findFirst({
           where: { routeId: route.id },
-          order: { capturedAt: 'DESC' },
+          orderBy: { capturedAt: 'desc' },
         });
         if (!latest) return null;
         return {
@@ -94,7 +86,7 @@ class TelemetryController {
 }
 
 @Module({
-  imports: [TypeOrmModule.forFeature([TelemetryEntity, RouteEntity]), RoutesModule],
+  imports: [RoutesModule],
   controllers: [TelemetryController],
 })
 export class TelemetryModule {}

@@ -91,7 +91,7 @@ export class UpdateRouteStatusDto {
 
 export class SuspendRouteDto {
   @ApiProperty({
-    description: 'Motivo obligatorio de la suspensión temporal en carretera',
+    description: 'Motivo obligatorio de la suspensión temporal en carretera (ej. derrumbe, falla_mecanica, descanso, autoridades)',
     example: 'derrumbe_bloqueo',
   })
   @IsString()

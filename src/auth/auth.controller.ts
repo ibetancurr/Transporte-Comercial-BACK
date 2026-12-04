@@ -3,9 +3,16 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
-import { MobileEmailDto, MobileLoginDto, MobileRegisterDto, MobileAnswerDto, MobileResetDto, ChangePasswordDto } from './dto/mobile-auth.dto';
+import {
+  MobileEmailDto,
+  MobileLoginDto,
+  MobileRegisterDto,
+  MobileAnswerDto,
+  MobileResetDto,
+  ChangePasswordDto,
+} from './dto/mobile-auth.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
-import { UserEntity } from '../users/entities/user.entity';
+import { AuthenticatedUser } from '../shared/types';
 import { Request } from 'express';
 
 @ApiTags('Autenticación')
@@ -19,12 +26,20 @@ export class AuthController {
   @Post('mobile/login') @HttpCode(HttpStatus.OK)
   async mobileLogin(@Body() dto: MobileLoginDto) {
     const result = await this.authService.login({ documento: dto.correo.trim().toLowerCase(), password: dto.contrasena });
-    return { token: result.token, usuario: { id: result.usuario.id, nombre: result.usuario.nombre, correo: result.usuario.documento, rol: result.usuario.rol } };
+    return {
+      token: result.token,
+      usuario: {
+        id: result.usuario.id,
+        nombre: result.usuario.nombre,
+        correo: result.usuario.documento,
+        rol: result.usuario.rol,
+      },
+    };
   }
 
   @Get('me') @UseGuards(JwtAuthGuard)
   me(@Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return { id: user.id, nombre: user.nombre, correo: user.documento, rol: user.rol };
   }
 
@@ -44,10 +59,10 @@ export class AuthController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Cambiar contraseña del usuario autenticado' })
-  @ApiResponse({ status: 200, description: 'Contraseña actualizada exitosamente' })
+  @ApiOperation({ summary: 'Cambiar la contraseña del usuario autenticado validando la actual' })
+  @ApiResponse({ status: 200, description: 'Contraseña actualizada correctamente' })
   changePassword(@Body() dto: ChangePasswordDto, @Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     return this.authService.changeAuthenticatedPassword(
       user.documento,
       dto.contrasenaActual,

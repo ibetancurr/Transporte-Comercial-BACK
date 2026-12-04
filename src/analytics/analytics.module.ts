@@ -1,27 +1,26 @@
 import { Module, Injectable, Controller, Get, Req, UseGuards, ForbiddenException } from '@nestjs/common';
-import { TypeOrmModule, InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Request } from 'express';
-import { RouteEntity } from '../routes/entities/route.entity';
-import { IncidentEntity } from '../road-incidents/incident.entity';
-import { UserEntity } from '../users/entities/user.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RouteStatus, UserRole } from '../shared/types';
+import { PrismaService } from '../database/prisma.service';
+import { AuthenticatedUser, RouteStatus, UserRole } from '../shared/types';
 
 @Injectable()
 export class AnalyticsService {
-  constructor(
-    @InjectRepository(RouteEntity) private readonly routesRepo: Repository<RouteEntity>,
-    @InjectRepository(IncidentEntity) private readonly incidentsRepo: Repository<IncidentEntity>,
-    @InjectRepository(UserEntity) private readonly usersRepo: Repository<UserEntity>,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async getOperatorSummary() {
     const [routes, incidents, drivers] = await Promise.all([
-      this.routesRepo.find({ relations: ['usuario'], order: { etaPactado: 'DESC' } }),
-      this.incidentsRepo.find({ order: { fechaReporte: 'DESC' } }),
-      this.usersRepo.find({ where: { rol: UserRole.DRIVER }, order: { nombre: 'ASC' } }),
+      this.prisma.route.findMany({
+        include: { usuario: { select: { id: true, nombre: true, documento: true, rol: true } } },
+        orderBy: { etaPactado: 'desc' },
+      }),
+      this.prisma.incident.findMany({ orderBy: { fechaReporte: 'desc' } }),
+      this.prisma.user.findMany({
+        where: { rol: UserRole.DRIVER },
+        select: { id: true, nombre: true, documento: true, rol: true },
+        orderBy: { nombre: 'asc' },
+      }),
     ]);
 
     const activas = routes.filter(
@@ -39,7 +38,6 @@ export class AnalyticsService {
         ? Math.round((completadasExitosas / finalizadasTotales) * 1000) / 10
         : 0;
 
-    // Rendimiento y rutas exitosas por usuario conductor
     const driverMap = new Map<
       string,
       {
@@ -121,7 +119,6 @@ export class AnalyticsService {
           b.totalAsignadas - a.totalAsignadas,
       );
 
-    // Análisis detallado de incidentes viales
     const incidentesActivos = incidents.filter((i) => i.estado === 'activo');
     const incidentesResueltos = incidents.filter((i) => i.estado !== 'activo');
 
@@ -181,19 +178,17 @@ class AnalyticsController {
   constructor(private readonly analytics: AnalyticsService) {}
 
   @Get('operator-summary')
-  @ApiOperation({ summary: 'Panel administrador: análisis de incidentes viales y rutas exitosas por usuario' })
-  @ApiResponse({ status: 200, description: 'Métricas consolidadas para operador central' })
-  getOperatorSummary(@Req() req: Request) {
-    const user = req.user as UserEntity;
-    if (user.rol !== UserRole.DISPATCHER) {
-      throw new ForbiddenException('Solo los operadores pueden acceder al panel de administración');
+  @ApiOperation({ summary: 'Obtener panel analítico de incidentes viales y rutas exitosas por usuario (solo operador)' })
+  @ApiResponse({ status: 200, description: 'Resumen operativo de flota e incidentes' })
+  summary(@Req() req: Request) {
+    if ((req.user as AuthenticatedUser).rol !== UserRole.DISPATCHER) {
+      throw new ForbiddenException('Se requiere rol operador para acceder al panel administrador');
     }
     return this.analytics.getOperatorSummary();
   }
 }
 
 @Module({
-  imports: [TypeOrmModule.forFeature([RouteEntity, IncidentEntity, UserEntity])],
   providers: [AnalyticsService],
   controllers: [AnalyticsController],
 })

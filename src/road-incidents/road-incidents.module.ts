@@ -10,49 +10,58 @@ import {
   Req,
   UseGuards,
   ForbiddenException,
-  NotFoundException,
   ParseUUIDPipe,
   OnModuleInit,
 } from '@nestjs/common';
-import { TypeOrmModule, InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Request } from 'express';
-import { IncidentEntity } from './incident.entity';
 import { CreateIncidentDto, IncidentStateDto } from './incident.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { UserEntity } from '../users/entities/user.entity';
-import { UserRole } from '../shared/types';
+import { AuthenticatedUser, UserRole } from '../shared/types';
+import { PrismaService } from '../database/prisma.service';
+import { rethrowPrismaError } from '../database/prisma-errors';
 import { INCIDENTES_INVIAS_SEED } from '../database/seeds/seed-incidentes';
 
 @Injectable()
 export class RoadIncidentsService implements OnModuleInit {
-  constructor(@InjectRepository(IncidentEntity) private readonly incidents: Repository<IncidentEntity>) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async onModuleInit() {
-    try {
-      const count = await this.incidents.count();
-      if (count === 0) {
-        await this.incidents.save(this.incidents.create(INCIDENTES_INVIAS_SEED));
-      }
-    } catch {
-      // Evita fallos en entornos sin base de datos activa durante pruebas unitarias
+    const count = await this.prisma.incident.count();
+    if (count === 0) {
+      await this.prisma.incident.createMany({
+        data: INCIDENTES_INVIAS_SEED,
+      });
     }
   }
 
   active() {
-    return this.incidents.find({ where: { estado: 'activo' }, order: { fechaReporte: 'DESC' } });
+    return this.prisma.incident.findMany({
+      where: { estado: 'activo' },
+      orderBy: { fechaReporte: 'desc' },
+    });
   }
 
-  create(dto: CreateIncidentDto) {
-    return this.incidents.save(this.incidents.create(dto));
+  async create(dto: CreateIncidentDto) {
+    try {
+      return await this.prisma.incident.create({ data: dto });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'El identificador externo del incidente ya existe',
+        notFound: 'Incidente no encontrado',
+      });
+    }
   }
 
   async updateState(id: string, estado: string) {
-    const incident = await this.incidents.findOneBy({ id });
-    if (!incident) throw new NotFoundException('Incidente no encontrado');
-    incident.estado = estado;
-    return this.incidents.save(incident);
+    try {
+      return await this.prisma.incident.update({ where: { id }, data: { estado } });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'El identificador externo del incidente ya existe',
+        notFound: 'Incidente no encontrado',
+      });
+    }
   }
 }
 
@@ -82,7 +91,7 @@ class RoadIncidentsController {
   @ApiOperation({ summary: 'Reportar novedad en vía o alerta SOS desde cabina de conductor u operador' })
   @ApiResponse({ status: 201, description: 'Reporte vial registrado en el sistema' })
   driverReport(@Body() dto: CreateIncidentDto, @Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     if (user.rol !== UserRole.DRIVER && user.rol !== UserRole.DISPATCHER) {
       throw new ForbiddenException('Se requiere rol conductor u operador');
     }
@@ -100,14 +109,13 @@ class RoadIncidentsController {
   }
 
   private requireOperator(req: Request) {
-    if ((req.user as UserEntity).rol !== UserRole.DISPATCHER) {
+    if ((req.user as AuthenticatedUser).rol !== UserRole.DISPATCHER) {
       throw new ForbiddenException('Se requiere rol operador');
     }
   }
 }
 
 @Module({
-  imports: [TypeOrmModule.forFeature([IncidentEntity])],
   providers: [RoadIncidentsService],
   controllers: [RoadIncidentsController],
   exports: [RoadIncidentsService],

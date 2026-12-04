@@ -7,14 +7,10 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
-import { TollEntity } from '../tolls/entities/toll.entity';
-import { IncidentEntity } from '../road-incidents/incident.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { UserEntity } from '../users/entities/user.entity';
-import { UserRole } from '../shared/types';
+import { AuthenticatedUser, UserRole } from '../shared/types';
 import { OfficialApisService } from './official-apis.service';
 
 @ApiTags('APIs Oficiales Colombia')
@@ -35,7 +31,7 @@ class OfficialApisController {
   @ApiOperation({ summary: 'Sincronizar en vivo peajes INVIAS, estado de vías DITRA y alertas IDEAM (solo operador)' })
   @ApiResponse({ status: 201, description: 'Resumen de registros sincronizados desde Datos Abiertos Colombia' })
   sync(@Req() req: Request) {
-    const user = req.user as UserEntity;
+    const user = req.user as AuthenticatedUser;
     if (user.rol !== UserRole.DISPATCHER) {
       throw new ForbiddenException('Se requiere rol operador para sincronizar APIs oficiales');
     }
@@ -44,7 +40,6 @@ class OfficialApisController {
 }
 
 @Module({
-  imports: [TypeOrmModule.forFeature([TollEntity, IncidentEntity])],
   providers: [OfficialApisService],
   controllers: [OfficialApisController],
   exports: [OfficialApisService],

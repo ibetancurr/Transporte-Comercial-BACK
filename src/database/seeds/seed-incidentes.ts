@@ -1,3 +1,5 @@
+import '../../env';
+import { PrismaClient } from '../../generated/prisma/client';
 import { IncidentSeverity, IncidentType } from '../../shared/types';
 
 export interface SeedIncidentItem {
@@ -84,3 +86,53 @@ export const INCIDENTES_INVIAS_SEED: SeedIncidentItem[] = [
     estado: 'activo',
   },
 ];
+
+export async function seedIncidentes(existingClient?: PrismaClient): Promise<{
+  inserted: number;
+  skipped: number;
+}> {
+  const ownsClient = !existingClient;
+  const prisma = existingClient ?? new PrismaClient();
+
+  try {
+    if (ownsClient) {
+      await prisma.$connect();
+    }
+
+    let inserted = 0;
+    let skipped = 0;
+    for (const item of INCIDENTES_INVIAS_SEED) {
+      const existing = await prisma.incident.findFirst({
+        where: { idFuenteExterna: item.idFuenteExterna },
+        select: { id: true },
+      });
+      if (existing) {
+        skipped++;
+      } else {
+        await prisma.incident.create({ data: item });
+        inserted++;
+      }
+    }
+
+    return {
+      inserted,
+      skipped,
+    };
+  } finally {
+    if (ownsClient) {
+      await prisma.$disconnect();
+    }
+  }
+}
+
+if (require.main === module) {
+  seedIncidentes()
+    .then(({ inserted, skipped }) => {
+      console.log(`Seed INVIAS completado: ${inserted} insertados, ${skipped} ya existentes.`);
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error('Error ejecutando seed de incidentes INVIAS:', err);
+      process.exit(1);
+    });
+}

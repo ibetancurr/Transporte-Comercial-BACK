@@ -1,23 +1,22 @@
-version: '3.8'
-
 services:
   postgres-postgis:
     image: postgis/postgis:15-3.4
     container_name: transporte_colombia_db
-    restart: always
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgrespassword}
-      POSTGRES_DB: ${DB_NAME:-transporte_colombia}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgrespassword}
+      POSTGRES_DB: ${POSTGRES_DB:-transporte_colombia}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-transporte_colombia}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-transporte_colombia}"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
 
   backend-api:
     build:
@@ -31,14 +30,11 @@ services:
     environment:
       PORT: ${PORT:-3000}
       NODE_ENV: production
-      DB_HOST: postgres-postgis
-      DB_PORT: 5432
-      DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-postgrespassword}
-      DB_NAME: ${DB_NAME:-transporte_colombia}
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgrespassword}@postgres-postgis:5432/${POSTGRES_DB:-transporte_colombia}?schema=public"
+      DIRECT_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgrespassword}@postgres-postgis:5432/${POSTGRES_DB:-transporte_colombia}?schema=public"
       JWT_SECRET: ${JWT_SECRET:-claveSecretaTransporteColombia2026}
     ports:
-      - "3000:3000"
+      - "${PORT:-3000}:${PORT:-3000}"
 
 volumes:
   pgdata:
