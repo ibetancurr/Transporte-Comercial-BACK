@@ -25,6 +25,26 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     if (process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) {
       return;
     }
+    try {
+      await this.$executeRawUnsafe(`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'usuarios' AND column_name = 'creado_en'
+          ) AND NOT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'usuarios' AND column_name = 'creadoEn'
+          ) THEN
+            ALTER TABLE "public"."usuarios" RENAME COLUMN "creado_en" TO "creadoEn";
+          END IF;
+        END $$;
+      `);
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo alinear columna legacy usuarios.creado_en: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     for (const [oldName, newName] of LEGACY_TYPEORM_ENUM_RENAMES) {
       try {
         await this.$executeRawUnsafe(`
