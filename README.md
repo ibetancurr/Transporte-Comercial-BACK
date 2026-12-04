@@ -4,8 +4,8 @@ API REST y motor de estimación de retrasos para el sistema de transporte de car
 
 ## Tecnologías
 - **Framework:** NestJS 11 con TypeScript
-- **ORM:** TypeORM
-- **Base de Datos:** PostgreSQL
+- **ORM:** Prisma ORM 6
+- **Base de Datos:** PostgreSQL (Supabase o Docker local)
 - **Documentación:** Swagger OpenAPI (`/api/docs`)
 - **Autenticación:** JWT (JSON Web Tokens) con Passport
 
@@ -13,7 +13,8 @@ API REST y motor de estimación de retrasos para el sistema de transporte de car
 
 ## Requisitos Previos
 - Node.js (versión 20 o superior recomendada)
-- PostgreSQL (nativo en puerto 5432 o mediante Docker)
+- npm
+- Proyecto Supabase o Docker para PostgreSQL local
 
 ---
 
@@ -25,15 +26,31 @@ npm install
 ```
 
 2. Configurar variables de entorno:
-Copiar `.env.example` a `.env` y ajustar credenciales:
+Copiar `.env.example` a `.env` para desarrollo local:
 ```bash
 cp .env.example .env
 ```
 
-3. Levantar base de datos con Docker (opcional si ya tienes PostgreSQL instalado):
-```bash
-docker compose up -d
+Para conectar Supabase, reemplazar `DATABASE_URL` y `DIRECT_URL` con las cadenas del proyecto:
+```dotenv
+DATABASE_URL="postgresql://<usuario>:<contraseña>@<host-pooler>:6543/postgres?pgbouncer=true"
+DIRECT_URL="postgresql://<usuario>:<contraseña>@<host-session-o-direct>:5432/postgres"
 ```
+
+`DATABASE_URL` usa el pooler de transacciones para la aplicación; `DIRECT_URL` se usa para migraciones. No publicar `.env`.
+
+3. Generar y validar Prisma Client:
+```bash
+npm run prisma:validate
+npm run prisma:generate
+```
+
+4. Levantar PostgreSQL local con Docker (opcional):
+```bash
+docker compose up -d postgres-postgis
+```
+
+Para una base nueva de desarrollo, crear la migración inicial con `npx prisma migrate dev --name init`. No ejecutar ese comando contra una base Supabase existente o con datos sin revisar/introspectar y preparar antes el baseline. En producción, aplicar migraciones revisadas con `npx prisma migrate deploy`.
 
 ---
 
@@ -48,6 +65,11 @@ npm run start:dev
 ```bash
 npm run build
 npm run start:prod
+```
+
+- Seed de incidentes:
+```bash
+npm run seed:incidentes
 ```
 
 ---

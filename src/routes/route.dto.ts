@@ -1,6 +1,21 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsString, IsNotEmpty, IsLatitude, IsLongitude, IsNumber, Min, IsOptional, IsEnum, IsISO8601, IsArray, ValidateNested, IsInt, IsUUID } from 'class-validator';
+import {
+  IsString,
+  IsNotEmpty,
+  IsLatitude,
+  IsLongitude,
+  IsNumber,
+  Min,
+  IsOptional,
+  IsEnum,
+  IsISO8601,
+  IsArray,
+  ValidateNested,
+  IsInt,
+  IsUUID,
+  IsBoolean,
+} from 'class-validator';
 import { RouteStatus } from '../shared/types';
 
 export class SegmentDto {
@@ -26,6 +41,8 @@ export class SegmentDto {
 
 export class CreateRouteDto {
   @ApiProperty({ required: false })
+  @IsOptional() @IsUUID() conductorId?: string;
+  @ApiProperty({ required: false })
   @IsOptional() @IsString() codigoManifiesto?: string;
   @ApiProperty()
   @IsString() @IsNotEmpty() origenNombre: string;
@@ -49,4 +66,146 @@ export class CreateRouteDto {
   @IsOptional() @IsEnum(RouteStatus) estado?: RouteStatus;
   @ApiProperty({ type: () => [SegmentDto], required: false })
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SegmentDto) tramos?: SegmentDto[];
+}
+
+export class UpdateRouteStatusDto {
+  @ApiProperty({ enum: RouteStatus })
+  @IsEnum(RouteStatus)
+  estado: RouteStatus;
+
+  @ApiProperty({ required: false, description: 'Motivo u observación del cambio de estado' })
+  @IsOptional()
+  @IsString()
+  motivo?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLatitude()
+  latitud?: number;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLongitude()
+  longitud?: number;
+}
+
+export class SuspendRouteDto {
+  @ApiProperty({
+    description: 'Motivo obligatorio de la suspensión temporal en carretera (ej. derrumbe, falla_mecanica, descanso, autoridades)',
+    example: 'derrumbe_bloqueo',
+  })
+  @IsString()
+  @IsNotEmpty({ message: 'Debe indicar el motivo de la suspensión de la ruta' })
+  motivo: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  observaciones?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLatitude()
+  latitud?: number;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsLongitude()
+  longitud?: number;
+}
+
+export class CreatePodDto {
+  @ApiProperty({ description: 'Firma digital del receptor codificada en Base64 o trazo SVG/Base64' })
+  @IsString()
+  @IsNotEmpty()
+  firmaBase64: string;
+
+  @ApiProperty({ example: 'Juan Pérez' })
+  @IsString()
+  @IsNotEmpty()
+  nombreReceptor: string;
+
+  @ApiProperty({ example: '1018456789' })
+  @IsString()
+  @IsNotEmpty()
+  cedulaReceptor: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  observaciones?: string;
+
+  @ApiProperty({ type: [String], required: false, default: [] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  fotosEvidencia?: string[];
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsISO8601()
+  fechaHoraEntrega?: string;
+
+  @ApiProperty({ example: 4.3014 })
+  @IsLatitude()
+  latitudEntrega: number;
+
+  @ApiProperty({ example: -74.8061 })
+  @IsLongitude()
+  longitudEntrega: number;
+}
+
+export class CreateInspectionDto {
+  @ApiProperty()
+  @IsBoolean()
+  frenos: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  nivelAceite: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  presionLlantas: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  luces: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  kitCarreteras: boolean;
+
+  @ApiProperty()
+  @IsBoolean()
+  soatVigente: boolean;
+
+  @ApiProperty({ required: false, example: '2027-06-30' })
+  @IsOptional()
+  @IsString()
+  soatVencimiento?: string;
+
+  @ApiProperty()
+  @IsBoolean()
+  revisionTecnicoMecanicaVigente: boolean;
+
+  @ApiProperty({ required: false, example: '2027-08-15' })
+  @IsOptional()
+  @IsString()
+  revisionTecnicoMecanicaVencimiento?: string;
+
+  @ApiProperty({ description: 'Firma o confirmación de conformidad del conductor' })
+  @IsString()
+  @IsNotEmpty()
+  firmaConformidadConductor: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsISO8601()
+  fechaInspeccion?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  observaciones?: string;
 }

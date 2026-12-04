@@ -1,0 +1,226 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  conductor
+  operador
+  consulta
+
+  @@map("usuarios_rol_enum")
+}
+
+enum RouteStatus {
+  pendiente
+  en_ruta
+  en_suspension
+  completada
+  retrasada
+  cancelada
+
+  @@map("rutas_entrega_estado_enum")
+}
+
+enum RouteAuditPreviousStatus {
+  pendiente
+  en_ruta
+  en_suspension
+  completada
+  retrasada
+  cancelada
+
+  @@map("rutas_auditoria_estadoAnterior_enum")
+}
+
+enum RouteAuditNextStatus {
+  pendiente
+  en_ruta
+  en_suspension
+  completada
+  retrasada
+  cancelada
+
+  @@map("rutas_auditoria_estadoNuevo_enum")
+}
+
+enum IncidentType {
+  cierre_total
+  paso_a_un_carril
+  derrumbe
+  mantenimiento
+  accidente
+  clima
+  manifestacion
+
+  @@map("incidentes_viales_tipoEvento_enum")
+}
+
+enum IncidentSeverity {
+  baja
+  media
+  alta
+  critica
+
+  @@map("incidentes_viales_gravedad_enum")
+}
+
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  nombre          String    @db.VarChar(150)
+  documento       String    @unique(map: "usuarios_documento_key") @db.VarChar(254)
+  preguntaSeguridad String? @db.VarChar
+  respuestaHash   String?   @db.VarChar
+  rol             UserRole  @default(conductor)
+  passwordHash    String    @db.VarChar(255)
+  rutas           Route[]
+  creadoEn        DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@map("usuarios")
+}
+
+model Route {
+  id                    String          @id @default(uuid()) @db.Uuid
+  usuarioId             String          @db.Uuid
+  usuario               User            @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  codigoManifiesto      String?         @db.VarChar
+  origenNombre          String          @db.VarChar(255)
+  origenLat             Float           @db.DoublePrecision
+  origenLon             Float           @db.DoublePrecision
+  destinoNombre         String          @db.VarChar(255)
+  destinoLat            Float           @db.DoublePrecision
+  destinoLon            Float           @db.DoublePrecision
+  etaPactado            DateTime        @db.Timestamptz(6)
+  etaRecalculado        DateTime?       @db.Timestamptz(6)
+  distanciaTotalKm      Float           @db.DoublePrecision
+  tiempoEstimadoBaseMin Float           @db.DoublePrecision
+  estado                RouteStatus     @default(pendiente)
+  motivoSuspension      String?         @db.Text
+  tramos                Json            @default("[]")
+  auditorias            RouteAudit[]
+  pods                  Pod[]
+  inspecciones          Inspection[]
+  telemetria            TelemetryPoint[]
+
+  @@index([usuarioId, estado], map: "rutas_entrega_usuarioId_estado_idx")
+  @@index([etaPactado], map: "rutas_entrega_etaPactado_idx")
+  @@index([codigoManifiesto], map: "rutas_entrega_codigoManifiesto_idx")
+  @@map("rutas_entrega")
+}
+
+model RouteAudit {
+  id             String                 @id @default(uuid()) @db.Uuid
+  routeId        String                 @db.Uuid
+  route          Route                  @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  usuarioId      String                 @db.Uuid
+  estadoAnterior RouteAuditPreviousStatus
+  estadoNuevo    RouteAuditNextStatus
+  motivo         String?                @db.Text
+  latitud        Float?                 @db.DoublePrecision
+  longitud       Float?                 @db.DoublePrecision
+  registradoEn   DateTime               @default(now()) @db.Timestamptz(6)
+
+  @@index([routeId, registradoEn], map: "rutas_auditoria_routeId_registradoEn_idx")
+  @@map("rutas_auditoria")
+}
+
+model Pod {
+  id                String   @id @default(uuid()) @db.Uuid
+  routeId           String   @db.Uuid
+  route             Route    @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  registradoPorId   String   @db.Uuid
+  firmaBase64       String   @db.Text
+  nombreReceptor    String   @db.VarChar(150)
+  cedulaReceptor    String   @db.VarChar(50)
+  observaciones     String?  @db.Text
+  fotosEvidencia    Json     @default("[]")
+  fechaHoraEntrega DateTime @db.Timestamptz(6)
+  latitudEntrega    Float    @db.DoublePrecision
+  longitudEntrega   Float    @db.DoublePrecision
+  creadoEn          DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([routeId, creadoEn], map: "pruebas_entrega_pod_routeId_creadoEn_idx")
+  @@map("pruebas_entrega_pod")
+}
+
+model Inspection {
+  id                              String   @id @default(uuid()) @db.Uuid
+  routeId                         String   @db.Uuid
+  route                           Route    @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  conductorId                     String   @db.Uuid
+  frenos                          Boolean
+  nivelAceite                     Boolean
+  presionLlantas                  Boolean
+  luces                           Boolean
+  kitCarreteras                   Boolean
+  soatVigente                     Boolean
+  soatVencimiento                 String?  @db.VarChar(40)
+  revisionTecnicoMecanicaVigente  Boolean
+  revisionTecnicoMecanicaVencimiento String? @db.VarChar(40)
+  firmaConformidadConductor       String   @db.Text
+  fechaInspeccion                 DateTime @db.Timestamptz(6)
+  observaciones                   String?  @db.Text
+  aprobada                        Boolean  @default(true)
+  creadoEn                        DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([routeId, creadoEn], map: "inspecciones_preoperacionales_routeId_creadoEn_idx")
+  @@map("inspecciones_preoperacionales")
+}
+
+model Incident {
+  id                 String          @id @default(uuid()) @db.Uuid
+  idFuenteExterna    String?         @db.VarChar
+  tipoEvento         IncidentType
+  gravedad           IncidentSeverity
+  descripcion        String          @db.Text
+  viaCodigo          String?         @db.VarChar
+  latitud            Float           @db.DoublePrecision
+  longitud           Float           @db.DoublePrecision
+  radioAfectacionKm  Float           @db.DoublePrecision
+  retrasoEstimadoMin Float           @db.DoublePrecision
+  fuente             String          @default("manual") @db.VarChar
+  estado             String          @default("activo") @db.VarChar
+  fechaReporte       DateTime        @default(now()) @db.Timestamptz(6)
+
+  @@index([idFuenteExterna], map: "incidentes_viales_idFuenteExterna_idx")
+  @@index([estado, fechaReporte], map: "incidentes_viales_estado_fechaReporte_idx")
+  @@map("incidentes_viales")
+}
+
+model TelemetryPoint {
+  id           String   @id @default(uuid()) @db.Uuid
+  routeId      String   @db.Uuid
+  route        Route    @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  latitude     Float    @db.DoublePrecision
+  longitude    Float    @db.DoublePrecision
+  speedKmh     Float?   @db.DoublePrecision
+  altitude     Float?   @db.DoublePrecision
+  batteryLevel Float?   @db.DoublePrecision
+  capturedAt   DateTime @db.Timestamptz(6)
+
+  @@index([routeId, capturedAt], map: "telemetria_puntos_routeId_capturedAt_idx")
+  @@map("telemetria_puntos")
+}
+
+model Toll {
+  id           String   @id @default(uuid()) @db.Uuid
+  nombrePeaje  String   @unique(map: "peajes_nacionales_nombrePeaje_key") @db.VarChar(150)
+  concesionVial String  @db.VarChar(180)
+  viaCodigo    String?  @db.VarChar(80)
+  latitud      Float    @db.DoublePrecision
+  longitud     Float    @db.DoublePrecision
+  tarifaCatI   Int
+  tarifaCatII  Int
+  tarifaCatIII Int
+  tarifaCatIV  Int
+  tarifaCatV   Int
+  actualizadoEn DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@map("peajes_nacionales")
+}

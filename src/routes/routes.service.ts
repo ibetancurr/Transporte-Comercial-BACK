@@ -1,20 +1,360 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { RouteEntity } from './entities/route.entity';
-import { CreateRouteDto } from './route.dto';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../database/prisma.service';
+import { rethrowPrismaError } from '../database/prisma-errors';
+import { calculateDelay, distanceKm } from '../delay-engine/calculate-delay';
+import { RouteStatus } from '../shared/types';
+import { CreateInspectionDto, CreatePodDto, CreateRouteDto, SuspendRouteDto } from './route.dto';
+
+const userSummary = {
+  id: true,
+  nombre: true,
+  documento: true,
+  rol: true,
+} satisfies Prisma.UserSelect;
 
 @Injectable()
 export class RoutesService {
-  constructor(@InjectRepository(RouteEntity) private readonly routes: Repository<RouteEntity>) {}
-  list(usuarioId: string) { return this.routes.find({ where: { usuarioId }, order: { etaPactado: 'ASC' } }); }
+  constructor(private readonly prisma: PrismaService) {}
+
+  list(usuarioId: string, rol?: string) {
+    return this.prisma.route.findMany({
+      where: rol === 'operador' ? undefined : { usuarioId },
+      include: { usuario: { select: userSummary } },
+      orderBy: { etaPactado: 'asc' },
+    });
+  }
+
   async findOwned(id: string, usuarioId: string) {
-    const route = await this.routes.findOne({ where: { id, usuarioId } });
+    const route = await this.prisma.route.findFirst({
+      where: { id, usuarioId },
+      include: { usuario: { select: userSummary } },
+    });
     if (!route) throw new NotFoundException('Ruta no encontrada');
     return route;
   }
-  create(dto: CreateRouteDto, usuarioId: string) {
-    return this.routes.save(this.routes.create({ ...dto, usuarioId, etaPactado: new Date(dto.etaPactado) }));
+
+  private async findAuthorized(id: string, user: { id: string; rol?: string }) {
+    const route = await this.prisma.route.findFirst({
+      where: user.rol === 'operador' ? { id } : { id, usuarioId: user.id },
+      include: { usuario: { select: userSummary } },
+    });
+    if (!route) throw new NotFoundException('Ruta no encontrada o no autorizada');
+    return route;
   }
-  save(route: RouteEntity) { return this.routes.save(route); }
+
+  private normalizeLocationName(name: string): string {
+    return name
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ');
+  }
+
+  async create(dto: CreateRouteDto, usuarioId: string) {
+    const targetUserId = dto.conductorId || usuarioId;
+    const openRoutes = await this.prisma.route.findMany({
+      where: {
+        usuarioId: targetUserId,
+        estado: {
+          in: [
+            RouteStatus.PENDING,
+            RouteStatus.IN_TRANSIT,
+            RouteStatus.SUSPENDED,
+            RouteStatus.DELAYED,
+          ],
+        },
+      },
+      select: { destinoNombre: true, destinoLat: true, destinoLon: true },
+    });
+
+    const normalizedNewDest = this.normalizeLocationName(dto.destinoNombre);
+    const duplicateDest = openRoutes.find((existing) => {
+      const sameName = this.normalizeLocationName(existing.destinoNombre) === normalizedNewDest;
+      const closeCoords =
+        distanceKm(existing.destinoLat, existing.destinoLon, dto.destinoLat, dto.destinoLon) <= 1;
+      return sameName || closeCoords;
+    });
+
+    if (duplicateDest) {
+      throw new BadRequestException(
+        `El conductor ya tiene una ruta activa o pendiente hacia ${duplicateDest.destinoNombre}. Finalice o cancele esa orden antes de asignar otra al mismo destino.`,
+      );
+    }
+
+    const { conductorId: _conductorId, ...routeData } = dto;
+    try {
+      return await this.prisma.route.create({
+        data: {
+          ...routeData,
+          usuarioId: targetUserId,
+          etaPactado: new Date(dto.etaPactado),
+          tramos: JSON.parse(JSON.stringify(dto.tramos ?? [])) as Prisma.InputJsonValue,
+        },
+        include: { usuario: { select: userSummary } },
+      });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'Ya existe una ruta con esos datos únicos',
+        notFound: 'No se encontró el usuario asignado a la ruta',
+      });
+    }
+  }
+
+  async updateStatus(
+    id: string,
+    estado: RouteStatus,
+    user: { id: string; rol?: string },
+    meta?: { motivo?: string; latitud?: number; longitud?: number },
+  ) {
+    const route = await this.findAuthorized(id, user);
+
+    if (estado === RouteStatus.IN_TRANSIT) {
+      const activeTrip = await this.prisma.route.findFirst({
+        where: {
+          usuarioId: route.usuarioId,
+          estado: { in: [RouteStatus.IN_TRANSIT, RouteStatus.SUSPENDED] },
+          NOT: { id },
+        },
+        select: { id: true, codigoManifiesto: true, origenNombre: true, destinoNombre: true },
+      });
+      if (activeTrip) {
+        throw new BadRequestException(
+          `El conductor ya tiene un viaje activo en curso (${activeTrip.codigoManifiesto || activeTrip.origenNombre + ' → ' + activeTrip.destinoNombre}). Debe finalizarlo antes de iniciar uno nuevo.`,
+        );
+      }
+    }
+
+    return this.runTransaction(async (tx) => {
+      const estadoAnterior = route.estado;
+      const motivoSuspension =
+        estado === RouteStatus.SUSPENDED && meta?.motivo
+          ? meta.motivo.trim()
+          : estado === RouteStatus.IN_TRANSIT || estado === RouteStatus.COMPLETED
+            ? null
+            : undefined;
+
+      const saved = await tx.route.update({
+        where: { id: route.id },
+        data: { estado, motivoSuspension },
+        include: { usuario: { select: userSummary } },
+      });
+      await tx.routeAudit.create({
+        data: {
+          routeId: route.id,
+          usuarioId: user.id,
+          estadoAnterior,
+          estadoNuevo: estado,
+          motivo: meta?.motivo,
+          latitud: meta?.latitud,
+          longitud: meta?.longitud,
+        },
+      });
+      return saved;
+    });
+  }
+
+  async suspendRoute(id: string, dto: SuspendRouteDto, user: { id: string; rol?: string }) {
+    const motivoLimpio = dto.motivo?.trim();
+    if (!motivoLimpio) {
+      throw new BadRequestException('Debe suministrar un motivo válido para suspender la ruta');
+    }
+
+    const route = await this.findAuthorized(id, user);
+    const motivoCompleto = dto.observaciones?.trim()
+      ? `${motivoLimpio}: ${dto.observaciones.trim()}`
+      : motivoLimpio;
+
+    return this.runTransaction(async (tx) => {
+      const saved = await tx.route.update({
+        where: { id: route.id },
+        data: { estado: RouteStatus.SUSPENDED, motivoSuspension: motivoCompleto },
+        include: { usuario: { select: userSummary } },
+      });
+      await tx.routeAudit.create({
+        data: {
+          routeId: route.id,
+          usuarioId: user.id,
+          estadoAnterior: route.estado,
+          estadoNuevo: RouteStatus.SUSPENDED,
+          motivo: motivoCompleto,
+          latitud: dto.latitud,
+          longitud: dto.longitud,
+        },
+      });
+      return saved;
+    });
+  }
+
+  async createPreInspection(
+    id: string,
+    dto: CreateInspectionDto,
+    user: { id: string; rol?: string },
+  ) {
+    const route = await this.findAuthorized(id, user);
+    const checks: Array<[boolean, string]> = [
+      [dto.frenos, 'frenos'],
+      [dto.nivelAceite, 'nivel de aceite'],
+      [dto.presionLlantas, 'presión de llantas'],
+      [dto.luces, 'luces'],
+      [dto.kitCarreteras, 'kit de carreteras'],
+      [dto.soatVigente, 'SOAT vigente'],
+      [dto.revisionTecnicoMecanicaVigente, 'revisión técnico-mecánica vigente'],
+    ];
+    const fallos = checks.filter(([ok]) => !ok).map(([, label]) => label);
+    const aprobada = fallos.length === 0;
+
+    const inspection = await this.prisma.inspection.create({
+      data: {
+        routeId: route.id,
+        conductorId: user.id,
+        frenos: dto.frenos,
+        nivelAceite: dto.nivelAceite,
+        presionLlantas: dto.presionLlantas,
+        luces: dto.luces,
+        kitCarreteras: dto.kitCarreteras,
+        soatVigente: dto.soatVigente,
+        soatVencimiento: dto.soatVencimiento,
+        revisionTecnicoMecanicaVigente: dto.revisionTecnicoMecanicaVigente,
+        revisionTecnicoMecanicaVencimiento: dto.revisionTecnicoMecanicaVencimiento,
+        firmaConformidadConductor: dto.firmaConformidadConductor,
+        fechaInspeccion: dto.fechaInspeccion ? new Date(dto.fechaInspeccion) : new Date(),
+        observaciones: dto.observaciones,
+        aprobada,
+      },
+    });
+
+    if (!aprobada) {
+      throw new BadRequestException(
+        `Inspección pre-operacional rechazada. Ítems críticos con novedad: ${fallos.join(', ')}.`,
+      );
+    }
+
+    return inspection;
+  }
+
+  async getPreInspections(id: string, user: { id: string; rol?: string }) {
+    const route = await this.findAuthorized(id, user);
+    return this.prisma.inspection.findMany({
+      where: { routeId: route.id },
+      orderBy: { creadoEn: 'desc' },
+    });
+  }
+
+  async createPod(id: string, dto: CreatePodDto, user: { id: string; rol?: string }) {
+    const route = await this.findAuthorized(id, user);
+
+    return this.runTransaction(async (tx) => {
+      const pod = await tx.pod.create({
+        data: {
+          routeId: route.id,
+          registradoPorId: user.id,
+          firmaBase64: dto.firmaBase64,
+          nombreReceptor: dto.nombreReceptor.trim(),
+          cedulaReceptor: dto.cedulaReceptor.trim(),
+          observaciones: dto.observaciones,
+          fotosEvidencia: JSON.parse(
+            JSON.stringify(dto.fotosEvidencia ?? []),
+          ) as Prisma.InputJsonValue,
+          fechaHoraEntrega: dto.fechaHoraEntrega ? new Date(dto.fechaHoraEntrega) : new Date(),
+          latitudEntrega: dto.latitudEntrega,
+          longitudEntrega: dto.longitudEntrega,
+        },
+      });
+
+      if (route.estado !== RouteStatus.COMPLETED) {
+        await tx.route.update({
+          where: { id: route.id },
+          data: { estado: RouteStatus.COMPLETED, motivoSuspension: null },
+        });
+        await tx.routeAudit.create({
+          data: {
+            routeId: route.id,
+            usuarioId: user.id,
+            estadoAnterior: route.estado,
+            estadoNuevo: RouteStatus.COMPLETED,
+            motivo: `POD registrado por ${dto.nombreReceptor} (CC ${dto.cedulaReceptor})`,
+            latitud: dto.latitudEntrega,
+            longitud: dto.longitudEntrega,
+          },
+        });
+      }
+
+      return pod;
+    });
+  }
+
+  async getPods(id: string, user: { id: string; rol?: string }) {
+    const route = await this.findAuthorized(id, user);
+    return this.prisma.pod.findMany({
+      where: { routeId: route.id },
+      orderBy: { creadoEn: 'desc' },
+    });
+  }
+
+  async getAuditLogs(id: string, user: { id: string; rol?: string }) {
+    const route = await this.findAuthorized(id, user);
+    return this.prisma.routeAudit.findMany({
+      where: { routeId: route.id },
+      orderBy: { registradoEn: 'desc' },
+    });
+  }
+
+  async findByManifest(code: string) {
+    const cleaned = code.trim();
+    const route = await this.prisma.route.findFirst({
+      where: { codigoManifiesto: { equals: cleaned, mode: 'insensitive' } },
+      include: { usuario: { select: userSummary } },
+    });
+    if (!route) {
+      throw new NotFoundException(`Manifiesto ${cleaned} no encontrado`);
+    }
+
+    const activeIncidents = await this.prisma.incident.findMany({ where: { estado: 'activo' } });
+    const delayEval = calculateDelay(route, activeIncidents);
+
+    return {
+      codigoManifiesto: route.codigoManifiesto,
+      origen: route.origenNombre,
+      destino: route.destinoNombre,
+      estado: route.estado,
+      motivoSuspension: route.motivoSuspension,
+      etaPactado: route.etaPactado,
+      etaRecalculado: delayEval.recalculatedEta,
+      minutosRetraso: delayEval.deltaMinutes,
+      incidentesEnRuta: delayEval.affectingIncidentsCount,
+      distanciaKm: route.distanciaTotalKm,
+      tiempoBaseMin: route.tiempoEstimadoBaseMin,
+      conductor: route.usuario.nombre,
+      ultimaActualizacion: new Date().toISOString(),
+    };
+  }
+
+  async updateRecalculatedEta(id: string, etaRecalculado: Date) {
+    try {
+      return await this.prisma.route.update({
+        where: { id },
+        data: { etaRecalculado },
+      });
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'La ruta tiene datos duplicados',
+        notFound: 'Ruta no encontrada',
+      });
+    }
+  }
+
+  private async runTransaction<T>(
+    work: (transaction: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.prisma.$transaction(work);
+    } catch (error) {
+      rethrowPrismaError(error, {
+        conflict: 'No se pudo guardar por un conflicto de datos',
+        notFound: 'Ruta no encontrada',
+      });
+    }
+  }
 }
