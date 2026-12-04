@@ -25,3 +25,17 @@ export class MobileResetDto extends MobileAnswerDto {
   @ApiProperty()
   @IsString() @MinLength(6) @MaxLength(72) nuevaContrasena: string;
 }
+
+export class ChangePasswordDto {
+  @ApiProperty({ description: 'Contraseña vigente actual del usuario' })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(72)
+  contrasenaActual: string;
+
+  @ApiProperty({ description: 'Nueva contraseña deseada (mínimo 6 caracteres)' })
+  @IsString()
+  @MinLength(6)
+  @MaxLength(72)
+  nuevaContrasena: string;
+}

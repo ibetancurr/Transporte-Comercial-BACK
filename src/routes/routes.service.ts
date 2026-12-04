@@ -1,10 +1,17 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { rethrowPrismaError } from '../database/prisma-errors';
 import { calculateDelay, distanceKm } from '../delay-engine/calculate-delay';
-import { RouteStatus } from '../shared/types';
-import { CreateInspectionDto, CreatePodDto, CreateRouteDto, SuspendRouteDto } from './route.dto';
+import { RouteStatus, UserRole } from '../shared/types';
+import {
+  CancelRouteDto,
+  CreateInspectionDto,
+  CreatePodDto,
+  CreateRouteDto,
+  ReassignRouteDto,
+  SuspendRouteDto,
+} from './route.dto';
 
 const userSummary = {
   id: true,
@@ -110,6 +117,12 @@ export class RoutesService {
   ) {
     const route = await this.findAuthorized(id, user);
 
+    if (route.estado === RouteStatus.CANCELLED || route.estado === RouteStatus.COMPLETED) {
+      throw new BadRequestException(
+        'No se puede modificar ni reactivar una ruta que ya está cancelada o completada.',
+      );
+    }
+
     if (estado === RouteStatus.IN_TRANSIT) {
       const activeTrip = await this.prisma.route.findFirst({
         where: {
@@ -162,6 +175,11 @@ export class RoutesService {
     }
 
     const route = await this.findAuthorized(id, user);
+    if (route.estado === RouteStatus.CANCELLED || route.estado === RouteStatus.COMPLETED) {
+      throw new BadRequestException(
+        'No se puede suspender una ruta que ya fue cancelada o completada.',
+      );
+    }
     const motivoCompleto = dto.observaciones?.trim()
       ? `${motivoLimpio}: ${dto.observaciones.trim()}`
       : motivoLimpio;
@@ -181,6 +199,138 @@ export class RoutesService {
           motivo: motivoCompleto,
           latitud: dto.latitud,
           longitud: dto.longitud,
+        },
+      });
+      return saved;
+    });
+  }
+
+  async cancelRoute(id: string, dto: CancelRouteDto, user: { id: string; rol?: string }) {
+    if (user.rol !== UserRole.DISPATCHER) {
+      throw new ForbiddenException('Solo un operador puede cancelar rutas');
+    }
+    const motivoLimpio = dto.motivo?.trim();
+    if (!motivoLimpio) {
+      throw new BadRequestException('Debe indicar el motivo de la cancelación del viaje');
+    }
+
+    const route = await this.findAuthorized(id, user);
+    if (route.estado === RouteStatus.COMPLETED) {
+      throw new BadRequestException('No se puede cancelar una ruta ya completada');
+    }
+    if (route.estado === RouteStatus.CANCELLED) {
+      throw new BadRequestException('La ruta ya se encuentra cancelada');
+    }
+
+    return this.runTransaction(async (tx) => {
+      const saved = await tx.route.update({
+        where: { id: route.id },
+        data: {
+          estado: RouteStatus.CANCELLED,
+          motivoSuspension: `Cancelada por operador: ${motivoLimpio}`,
+        },
+        include: { usuario: { select: userSummary } },
+      });
+      await tx.routeAudit.create({
+        data: {
+          routeId: route.id,
+          usuarioId: user.id,
+          estadoAnterior: route.estado,
+          estadoNuevo: RouteStatus.CANCELLED,
+          motivo: motivoLimpio,
+        },
+      });
+      return saved;
+    });
+  }
+
+  async reassignRoute(id: string, dto: ReassignRouteDto, user: { id: string; rol?: string }) {
+    if (user.rol !== UserRole.DISPATCHER) {
+      throw new ForbiddenException('Solo un operador puede modificar o reasignar rutas');
+    }
+
+    const route = await this.findAuthorized(id, user);
+    if (route.estado === RouteStatus.COMPLETED || route.estado === RouteStatus.CANCELLED) {
+      throw new BadRequestException('No se puede editar una ruta finalizada o cancelada');
+    }
+
+    const nextDriverId = dto.conductorId ?? route.usuarioId;
+    const nextEstado = dto.estado ?? route.estado;
+    const nextDestName = dto.destinoNombre ?? route.destinoNombre;
+    const nextDestLat = dto.destinoLat ?? route.destinoLat;
+    const nextDestLon = dto.destinoLon ?? route.destinoLon;
+
+    if (nextEstado === RouteStatus.IN_TRANSIT) {
+      const activeTrip = await this.prisma.route.findFirst({
+        where: {
+          usuarioId: nextDriverId,
+          estado: { in: [RouteStatus.IN_TRANSIT, RouteStatus.SUSPENDED] },
+          NOT: { id: route.id },
+        },
+        select: { id: true, codigoManifiesto: true, origenNombre: true, destinoNombre: true },
+      });
+      if (activeTrip) {
+        throw new BadRequestException(
+          `El conductor ya tiene un viaje activo (${activeTrip.codigoManifiesto || activeTrip.origenNombre + ' → ' + activeTrip.destinoNombre}).`,
+        );
+      }
+    }
+
+    const openRoutes = await this.prisma.route.findMany({
+      where: {
+        usuarioId: nextDriverId,
+        estado: {
+          in: [
+            RouteStatus.PENDING,
+            RouteStatus.IN_TRANSIT,
+            RouteStatus.SUSPENDED,
+            RouteStatus.DELAYED,
+          ],
+        },
+        NOT: { id: route.id },
+      },
+      select: { destinoNombre: true, destinoLat: true, destinoLon: true },
+    });
+
+    const normalizedDest = this.normalizeLocationName(nextDestName);
+    const duplicateDest = openRoutes.find((existing) => {
+      const sameName = this.normalizeLocationName(existing.destinoNombre) === normalizedDest;
+      const closeCoords =
+        distanceKm(existing.destinoLat, existing.destinoLon, nextDestLat, nextDestLon) <= 1;
+      return sameName || closeCoords;
+    });
+    if (duplicateDest) {
+      throw new BadRequestException(
+        `El conductor ya tiene otra ruta abierta hacia ${duplicateDest.destinoNombre}.`,
+      );
+    }
+
+    return this.runTransaction(async (tx) => {
+      const saved = await tx.route.update({
+        where: { id: route.id },
+        data: {
+          usuarioId: nextDriverId,
+          codigoManifiesto: dto.codigoManifiesto ?? route.codigoManifiesto,
+          origenNombre: dto.origenNombre ?? route.origenNombre,
+          origenLat: dto.origenLat ?? route.origenLat,
+          origenLon: dto.origenLon ?? route.origenLon,
+          destinoNombre: nextDestName,
+          destinoLat: nextDestLat,
+          destinoLon: nextDestLon,
+          etaPactado: dto.etaPactado ? new Date(dto.etaPactado) : route.etaPactado,
+          distanciaTotalKm: dto.distanciaTotalKm ?? route.distanciaTotalKm,
+          tiempoEstimadoBaseMin: dto.tiempoEstimadoBaseMin ?? route.tiempoEstimadoBaseMin,
+          estado: nextEstado,
+        },
+        include: { usuario: { select: userSummary } },
+      });
+      await tx.routeAudit.create({
+        data: {
+          routeId: route.id,
+          usuarioId: user.id,
+          estadoAnterior: route.estado,
+          estadoNuevo: nextEstado,
+          motivo: dto.motivo?.trim() || 'Viaje modificado o reasignado por operador',
         },
       });
       return saved;

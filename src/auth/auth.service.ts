@@ -46,6 +46,24 @@ export class AuthService {
     return { ok: true };
   }
 
+  async changeAuthenticatedPassword(
+    documento: string,
+    contrasenaActual: string,
+    nuevaContrasena: string,
+  ) {
+    const user = await this.usersService.findByDocument(documento);
+    if (!user) throw new UnauthorizedException('Usuario no encontrado');
+
+    const matches = await bcrypt.compare(contrasenaActual, user.passwordHash);
+    if (!matches) {
+      throw new UnauthorizedException('La contraseña actual no es correcta');
+    }
+
+    const newHash = await bcrypt.hash(nuevaContrasena, 10);
+    await this.usersService.updatePassword(user.id, newHash);
+    return { ok: true, message: 'Contraseña actualizada correctamente' };
+  }
+
   async register(registerDto: RegisterDto) {
     const existing = await this.usersService.findByDocument(registerDto.documento);
     if (existing) {

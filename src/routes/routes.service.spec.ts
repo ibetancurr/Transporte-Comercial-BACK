@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { RouteStatus, IncidentSeverity, IncidentType } from '../shared/types';
 import { calculateDelay } from '../delay-engine/calculate-delay';
@@ -288,5 +288,116 @@ describe('RoutesService y Motor de Retrasos', () => {
     expect(result.affectingIncidentsCount).toBe(2);
     expect(result.isDelayed).toBe(true);
     expect(result.recalculatedEta).toBe('2026-12-02T12:55:00.000Z');
+  });
+
+  it('permite al operador cancelar una ruta activa con motivo y registra auditoría', async () => {
+    prisma.route.findFirst.mockResolvedValueOnce({
+      id: 'route-cancel',
+      usuarioId: 'driver-1',
+      estado: RouteStatus.IN_TRANSIT,
+    });
+    prisma.route.update.mockResolvedValueOnce({
+      id: 'route-cancel',
+      estado: RouteStatus.CANCELLED,
+      motivoSuspension: 'Cancelada por operador: Cliente reprogramó carga',
+    });
+
+    const cancelled = await service.cancelRoute(
+      'route-cancel',
+      { motivo: 'Cliente reprogramó carga' },
+      { id: 'op-1', rol: 'operador' },
+    );
+
+    expect(cancelled.estado).toBe(RouteStatus.CANCELLED);
+    expect(prisma.routeAudit.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          routeId: 'route-cancel',
+          estadoNuevo: RouteStatus.CANCELLED,
+        }),
+      }),
+    );
+  });
+
+  it('rechaza cancelación si el usuario no es operador', async () => {
+    await expect(
+      service.cancelRoute(
+        'route-cancel',
+        { motivo: 'Sin autorización' },
+        { id: 'driver-1', rol: 'conductor' },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('permite al operador reasignar conductor y cambiar destino del viaje actual', async () => {
+    prisma.route.findFirst
+      .mockResolvedValueOnce({
+        id: 'route-edit',
+        usuarioId: 'driver-1',
+        origenNombre: 'Medellín',
+        origenLat: 6.2442,
+        origenLon: -75.5812,
+        destinoNombre: 'Bogotá',
+        destinoLat: 4.711,
+        destinoLon: -74.0721,
+        etaPactado: new Date('2026-12-05T12:00:00.000Z'),
+        distanciaTotalKm: 420,
+        tiempoEstimadoBaseMin: 480,
+        estado: RouteStatus.PENDING,
+      })
+      .mockResolvedValueOnce(null);
+    prisma.route.findMany.mockResolvedValueOnce([]);
+    prisma.route.update.mockResolvedValueOnce({
+      id: 'route-edit',
+      usuarioId: 'driver-2',
+      destinoNombre: 'Cali',
+      estado: RouteStatus.IN_TRANSIT,
+    });
+
+    const updated = await service.reassignRoute(
+      'route-edit',
+      {
+        conductorId: 'driver-2',
+        destinoNombre: 'Cali',
+        destinoLat: 3.4516,
+        destinoLon: -76.532,
+        estado: RouteStatus.IN_TRANSIT,
+        motivo: 'Cambio de conductor y destino',
+      },
+      { id: 'op-1', rol: 'operador' },
+    );
+
+    expect(updated.usuarioId).toBe('driver-2');
+    expect(updated.destinoNombre).toBe('Cali');
+    expect(prisma.routeAudit.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('impide reactivar o suspender una ruta que ya fue cancelada o completada', async () => {
+    prisma.route.findFirst.mockResolvedValueOnce({
+      id: 'route-closed',
+      usuarioId: 'driver-1',
+      estado: RouteStatus.CANCELLED,
+    });
+
+    await expect(
+      service.updateStatus('route-closed', RouteStatus.IN_TRANSIT, {
+        id: 'driver-1',
+        rol: 'conductor',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    prisma.route.findFirst.mockResolvedValueOnce({
+      id: 'route-done',
+      usuarioId: 'driver-1',
+      estado: RouteStatus.COMPLETED,
+    });
+
+    await expect(
+      service.suspendRoute(
+        'route-done',
+        { motivo: 'Prueba' },
+        { id: 'driver-1', rol: 'conductor' },
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });
