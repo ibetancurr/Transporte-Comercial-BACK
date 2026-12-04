@@ -3,6 +3,36 @@ import { existsSync } from 'node:fs';
 // Must run before AppModule imports read database/JWT environment variables.
 if (existsSync('.env')) process.loadEnvFile('.env');
 
+function hydrateLegacyDatabaseUrls(): void {
+  const legacyHost = process.env.DB_HOST?.trim();
+  if (legacyHost && (!process.env.DATABASE_URL || !process.env.DIRECT_URL)) {
+    const user = encodeURIComponent(
+      process.env.DB_USER || process.env.POSTGRES_USER || 'postgres',
+    );
+    const pass = encodeURIComponent(
+      process.env.DB_PASSWORD || process.env.POSTGRES_PASSWORD || 'postgrespassword',
+    );
+    const port = process.env.DB_PORT || process.env.POSTGRES_PORT || '5432';
+    const db = process.env.DB_NAME || process.env.POSTGRES_DB || 'transporte_colombia';
+    const builtUrl = `postgresql://${user}:${pass}@${legacyHost}:${port}/${db}?schema=public`;
+    if (!process.env.DATABASE_URL) process.env.DATABASE_URL = builtUrl;
+    if (!process.env.DIRECT_URL) process.env.DIRECT_URL = builtUrl;
+  }
+
+  if (process.env.DATABASE_URL && !process.env.DIRECT_URL) {
+    try {
+      const parsed = new URL(process.env.DATABASE_URL);
+      if (parsed.port === '5432' && !parsed.searchParams.has('pgbouncer')) {
+        process.env.DIRECT_URL = process.env.DATABASE_URL;
+      }
+    } catch {
+      // Será validado enseguida en requireDatabaseUrl
+    }
+  }
+}
+
+hydrateLegacyDatabaseUrls();
+
 function requireDatabaseUrl(name: 'DATABASE_URL' | 'DIRECT_URL'): URL {
   const value = process.env[name];
   if (!value) {
