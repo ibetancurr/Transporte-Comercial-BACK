@@ -1,9 +1,27 @@
 import { existsSync } from 'node:fs';
 
 // Must run before AppModule imports read database/JWT environment variables.
-if (existsSync('.env')) process.loadEnvFile('.env');
+if (existsSync('.env')) {
+  process.loadEnvFile('.env');
+} else if (process.env.NODE_ENV !== 'production' && existsSync('.env.example')) {
+  process.loadEnvFile('.env.example');
+}
+
+function stripBomEnvKeys(): void {
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith('\uFEFF')) {
+      const cleanKey = key.replace(/^\uFEFF+/, '');
+      if (cleanKey && !process.env[cleanKey]) {
+        process.env[cleanKey] = process.env[key];
+      }
+      delete process.env[key];
+    }
+  }
+}
 
 function hydrateLegacyDatabaseUrls(): void {
+  stripBomEnvKeys();
+
   const legacyHost = process.env.DB_HOST?.trim();
   if (legacyHost && (!process.env.DATABASE_URL || !process.env.DIRECT_URL)) {
     const user = encodeURIComponent(
