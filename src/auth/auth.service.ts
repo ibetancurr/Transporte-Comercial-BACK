@@ -18,12 +18,12 @@ export class AuthService {
     const correo = dto.correo.trim().toLowerCase();
     if (await this.usersService.findByDocument(correo)) throw new ConflictException('Este correo ya está registrado');
     const user = await this.usersService.create({
-      nombre: dto.nombre.trim(), documento: correo, rol: UserRole.DRIVER,
+      nombre: dto.nombre.trim(), documento: correo, rol: dto.rol ?? UserRole.DRIVER,
       passwordHash: await bcrypt.hash(dto.contrasena, 10),
       preguntaSeguridad: dto.preguntaSeguridad.trim(),
       respuestaHash: await bcrypt.hash(dto.respuestaSeguridad.trim().toLowerCase(), 10),
     });
-    return { usuario: { id: user.id, nombre: user.nombre, correo }, token: this.generateToken(user.id, user.documento, user.rol) };
+    return { usuario: { id: user.id, nombre: user.nombre, correo, rol: user.rol }, token: this.generateToken(user.id, user.documento, user.rol) };
   }
 
   async mobileQuestion(correo: string) {

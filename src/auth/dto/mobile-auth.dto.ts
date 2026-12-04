@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, MinLength, MaxLength } from 'class-validator';
+import { IsEmail, IsEnum, IsOptional, IsString, MinLength, MaxLength } from 'class-validator';
+import { UserRole } from '../../shared/types';
 
 export class MobileEmailDto {
   @ApiProperty()
@@ -16,6 +17,10 @@ export class MobileRegisterDto extends MobileLoginDto {
   @IsString() @MinLength(3) @MaxLength(255) preguntaSeguridad: string;
   @ApiProperty()
   @IsString() @MinLength(1) @MaxLength(72) respuestaSeguridad: string;
+  @ApiProperty({ required: false, enum: UserRole })
+  @IsOptional()
+  @IsEnum(UserRole)
+  rol?: UserRole;
 }
 export class MobileAnswerDto extends MobileEmailDto {
   @ApiProperty()
